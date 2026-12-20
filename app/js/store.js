@@ -14,6 +14,9 @@ function fresh() {
     animals: [],             // {id,type,name,growth,fullness,clean,happy,tickAt}
     daily: { date: today(), rounds: 0, solved: 0, pets: 0 },
     stats: { solved: 0, firstTry: 0 },
+    active: 'a1',            // 지금 돌보는 동물
+    decor: { owned: [], placed: {} },  // placed: { 물건: {x, y} } (농장 그림 안의 위치 %)
+    words: {},               // 영어 단어별로 맞힌 횟수
     updatedAt: 0,
   };
 }
@@ -100,6 +103,29 @@ export function pet(a) {
   state.daily.pets++;
   commit();
 }
+
+export function adopt(type, name, price) {
+  if (state.coins < price || state.animals.some(a => a.type === type)) return null;
+  state.coins -= price;
+  const a = { id: `a${Date.now()}`, type, name, growth: 0, fullness: 60, clean: 80, happy: 90, tickAt: Date.now() };
+  state.animals.push(a);
+  state.active = a.id;
+  commit();
+  return a;
+}
+
+export function selectAnimal(id) { state.active = id; commit(); }
+
+export function buyDecor(id, price) {
+  if (state.coins < price || state.decor.owned.includes(id)) return false;
+  state.coins -= price;
+  state.decor.owned.push(id);
+  commit();
+  return true;
+}
+
+export function placeDecor(id, x, y) { state.decor.placed[id] = { x, y }; commit(); }
+export function storeDecor(id) { delete state.decor.placed[id]; commit(); }
 
 export function resetAll() {
   state = fresh();

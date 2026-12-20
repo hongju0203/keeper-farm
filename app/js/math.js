@@ -125,6 +125,7 @@ function makePuzzle() {
     ];
     return {
       type: 'puzzle', a, b: b1, steps, guide: '빈 곳에 알맞은 수를 써넣으세요',
+      pair: i => ({ a, b: i >= 1 ? b2 : b1 }),
       view(i, input) {
         const bx = boxer(steps, i, input);
         return `<div class="lpuz">
@@ -177,4 +178,36 @@ export function makeRound(count) {
     out.push(p);
   }
   return out;
+}
+
+// ───────── 원리 설명 ─────────
+// 문제집의 수 막대 그림처럼, 십 막대와 낱개를 묶음에 나눠 담는 과정을 한 장면씩 보여 준다.
+// 마지막 장면은 답을 숫자로 말하지 않고 그림을 세어 보게 한다.
+const rods = n => '<i class="rod"></i>'.repeat(n);
+const units = n => '<i class="unit"></i>'.repeat(n);
+const groups = (n, inner) => `<div class="grps">${Array.from({ length: n }, () => `<span class="grp">${inner}</span>`).join('')}</div>`;
+
+export function explainSteps(a, b) {
+  const a1 = Math.floor(a / 10), a2 = a % 10, q = a / b;
+  const qt = Math.floor(q / 10), qo = q % 10, r1 = a1 - b * qt, r = r1 * 10 + a2;
+  const steps = [{
+    text: `${jo(a, '은')} 십 막대 ${a1}개${a2 ? `와 낱개 ${a2}개` : ''}예요. 이것을 ${b}묶음으로 똑같이 나눌 거예요.`,
+    html: `<div class="pile">${rods(a1)}${units(a2)}</div>`,
+  }, {
+    text: r1 > 0
+      ? `먼저 십 막대 ${a1}개를 ${b}묶음에 나눠요. 한 묶음에 ${qt}개씩 주면 ${r1}개가 남아요.`
+      : `먼저 십 막대 ${a1}개를 ${b}묶음에 나눠요. 한 묶음에 ${qt}개씩, 딱 맞게 나눠져요.`,
+    html: `${groups(b, rods(qt))}<div class="pile left"><small>남은 것</small>${rods(r1)}${units(a2)}</div>`,
+  }];
+  if (r1 > 0) steps.push({
+    text: `남은 십 막대 ${r1}개는 낱개 ${r1 * 10}개로 바꿀 수 있어요.${a2 ? ` 원래 있던 낱개 ${a2}개와 합치면 낱개가 ${r}개!` : ''}`,
+    html: `${groups(b, rods(qt))}<div class="pile left"><small>남은 것</small>${units(r)}</div>`,
+  });
+  steps.push({
+    text: qo > 0
+      ? `이제 낱개 ${r}개를 ${b}묶음에 똑같이 나눠요. 한 묶음에 십 막대와 낱개가 몇 개씩인지 세어 봐요. 그게 바로 몫이에요!`
+      : `남은 것이 없어요. 한 묶음에 십 막대가 몇 개인지 세어 봐요. 그게 바로 몫이에요!`,
+    html: groups(b, rods(qt) + units(qo)),
+  });
+  return steps;
 }

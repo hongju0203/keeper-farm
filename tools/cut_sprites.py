@@ -1,6 +1,6 @@
 """마젠타(#FF00FF) 배경의 스프라이트 시트를 포즈별 투명 이미지로 잘라 낸다.
 
-사용: python tools/cut_sprites.py <시트.png> <출력 폴더> <이름1,이름2,...> [--size 512]
+사용: python tools/cut_sprites.py <시트.png> <출력 폴더> <이름1,이름2,...> [--size 512] [--tight]
 이름은 시트의 왼쪽 위부터 읽는 순서대로 적는다.
 """
 import sys
@@ -51,8 +51,15 @@ def main():
 
     biggest = max(max(b[1] - b[0], b[3] - b[2]) for b in boxes)
     scale = (size * 0.94) / biggest  # 모든 포즈에 같은 배율을 써서 크기 관계를 지킨다
+    tight = "--tight" in sys.argv
     for name, (y0, y1, x0, x1), lab in zip(names, boxes, [None] * len(boxes)):
         crop = Image.fromarray(rgba[y0:y1, x0:x1], "RGBA")
+        if tight:  # 물건: 여백 없이, 긴 쪽이 size 가 되게
+            k = size / max(crop.size)
+            crop = crop.resize((max(1, round(crop.width * k)), max(1, round(crop.height * k))), Image.LANCZOS)
+            crop.save(out_dir / f"{name}.webp", quality=92, method=6)
+            print(name, crop.size)
+            continue
         w, hh = max(1, round(crop.width * scale)), max(1, round(crop.height * scale))
         crop = crop.resize((w, hh), Image.LANCZOS)
         canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))

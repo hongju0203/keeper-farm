@@ -1,36 +1,55 @@
-import { state, subscribe, commit, tick, startFarm, feed, wash, pet, resetAll } from './store.js';
-import { APP_VERSION, ROUND_SIZE, DAILY_ROUNDS, rankOf, stageOf, HAPPY_LINES } from './data.js';
-import { hedgehogSVG } from './hedgehog.js';
-import { makeRound } from './math.js';
+import { state, subscribe, commit, tick, startFarm, feed, wash, pet, resetAll, adopt, selectAnimal, buyDecor, placeDecor, storeDecor } from './store.js';
+import { APP_VERSION, ROUND_SIZE, DAILY_ROUNDS, RANKS, ANIMALS, DECOR, rankOf, stageOf, HAPPY_LINES } from './data.js';
+import { animalImg } from './animal.js';
+import { makeRound, explainSteps } from './math.js';
+import { makeEnglishRound } from './english.js';
+import { speak } from './speak.js';
 import { sfx, toggle as toggleSound, isOn as soundOn } from './sfx.js';
 import { burst, floatUp, rise, fly, confetti, center } from './fx.js';
 import { initSync, getConfig, setConfig, getStatus, onStatus, isBuiltIn, join } from './sync.js';
 
 const app = document.getElementById('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
-let view = 'farm';          // farm | subjects | study | result | settings
-let flash = null;           // 잠깐 보여 주는 표정: {mood, until}
+// 이름 뒤 조사: 받침이 있으면 "이", 없으면 "가"
+function iga(name) {
+  const code = name.charCodeAt(name.length - 1) - 0xac00;
+  if (code < 0 || code > 11171) return `${name}(이)가`;
+  return `${name}${code % 28 ? '이' : '가'}`;
+}
+
+// "~로/으로": 받침이 없거나 ㄹ 받침이면 "로"
+function ro(word) {
+  const jong = (word.charCodeAt(word.length - 1) - 0xac00) % 28;
+  return `${word}${jong === 0 || jong === 8 ? '로' : '으로'}`;
+}
+
+let view = 'farm';          // farm | subjects | study | eng | result | settings | adopt | decor | book | join
+let flash = null;           // 잠깐 보여 주는 표정: {id, mood, until}
 let toast = null;
 let round = null;           // 진행 중인 사육 업무(문제 묶음)
+let explain = null;         // 원리 설명 창: {steps, i, title}
+let adopting = null;        // 분양소에서 이름을 짓고 있는 동물 종류
 
-const animal = () => state.animals[0];
+const animal = () => state.animals.find(a => a.id === state.active) || state.animals[0];
+const kindOf = a => ANIMALS[a.type] || ANIMALS.hedgehog;
 
-function go(v) { view = v; render(); }
+function go(v) { view = v; explain = null; render(); }
 
 function showToast(msg) {
   toast = msg; render();
   clearTimeout(showToast.t);
-  showToast.t = setTimeout(() => { toast = null; render(); }, 1800);
+  showToast.t = setTimeout(() => { toast = null; render(); }, 2000);
 }
 
 function setFlash(mood, ms = 1600) {
-  flash = { mood, until: Date.now() + ms };
+  flash = { id: animal().id, mood, until: Date.now() + ms };
   setTimeout(render, ms + 30);
 }
 
 function moodOf(a) {
-  if (flash && flash.until > Date.now()) return flash.mood;
+  if (flash && flash.id === a.id && flash.until > Date.now()) return flash.mood;
   if (a.fullness < 35) return 'hungry';
   if (a.clean < 35) return 'dirty';
   const h = new Date().getHours();
@@ -41,7 +60,7 @@ function moodOf(a) {
 function lineOf(a, mood) {
   if (mood === 'eating') return '냠냠, 맛있어요!';
   if (mood === 'love') return '헤헤, 기분 좋아요 💛';
-  if (mood === 'hungry') return '배고파요… 먹이 주세요 🍎';
+  if (mood === 'hungry') return `배고파요… 먹이 주세요 ${kindOf(a).food}`;
   if (mood === 'dirty') return '씻고 싶어요 🫧';
   if (mood === 'sleep') return '쿨쿨… 💤';
   return HAPPY_LINES[Math.floor(Date.now() / 9000) % HAPPY_LINES.length];
@@ -56,7 +75,7 @@ const bar = (label, icon, value, cls) => `
 function viewOnboard() {
   return `
   <main class="onboard card">
-    <div class="onboard-hog">${hedgehogSVG({ mood: 'happy', stage: 0 })}</div>
+    <div class="onboard-hog">${animalImg({ mood: 'happy', stage: 2 })}</div>
     <h1>꼬마 사육사 농장</h1>
     <p class="sub">아기 고슴도치가 사육사님을 기다리고 있어요!</p>
     <label>사육사 이름<input id="keeperName" maxlength="8" placeholder="내 이름" autocomplete="off"></label>
@@ -69,7 +88,7 @@ function viewOnboard() {
 function viewJoin() {
   return `
   <main class="onboard card">
-    <div class="onboard-hog">${hedgehogSVG({ mood: 'love', stage: 0 })}</div>
+    <div class="onboard-hog">${animalImg({ mood: 'love', stage: 2 })}</div>
     <h2>농장 불러오기</h2>
     <p class="sub">다른 기기에서 정한 가족 코드를 적어 주세요.</p>
     <label>가족 코드<input id="joinCode" autocomplete="off" autocapitalize="off"></label>
@@ -97,46 +116,62 @@ function topbar() {
   </header>`;
 }
 
-function viewFarm() {
+// 농장 그림. edit=true 는 꾸미기 화면(물건을 끌어 옮길 수 있고 동물은 눌리지 않는다).
+function sceneHTML(edit = false) {
   const a = animal(), mood = moodOf(a), st = stageOf(a.growth);
+  const t = Date.now() / 1000;
+  const decor = Object.entries(state.decor.placed).filter(([id]) => DECOR[id]).map(([id, p]) =>
+    `<img class="decor-item" data-id="${id}" src="img/decor/${id}.webp" style="left:${p.x}%;top:${p.y}%;width:${DECOR[id].w}%" alt="" draggable="false">`).join('');
+  const others = state.animals.filter(o => o.id !== a.id).slice(0, 4).map((o, i) => `
+    <button class="other o${i}" data-act="select" data-id="${o.id}" aria-label="${esc(o.name)}">
+      ${animalImg({ type: o.type, mood: moodOf(o), stage: stageOf(o.growth).index })}<small>${esc(o.name)}</small>
+    </button>`).join('');
+  return `
+    <section class="scene ${edit ? 'editing' : ''}" id="scene">
+      <div class="sun"></div>
+      <div class="cloud c1" style="animation-delay:-${t % 40}s"></div>
+      <div class="cloud c2" style="animation-delay:-${(t + 25) % 60}s"></div>
+      <span class="butterfly b1" style="animation-delay:-${t % 14}s">🦋</span>
+      <span class="butterfly b2" style="animation-delay:-${(t + 5) % 19}s">🦋</span>
+      <div class="hill"></div>
+      <div class="fence"></div>
+      ${decor}
+      ${edit ? '' : others}
+      ${edit ? '' : `<div class="bubble">${lineOf(a, mood)}</div>`}
+      <button class="hog-wrap ${mood}" data-act="pet" aria-label="쓰다듬기">
+        ${animalImg({ type: a.type, mood, stage: st.index })}
+      </button>
+      <div class="nameplate">${esc(a.name)} <small>${st.name} ${kindOf(a).name}</small></div>
+    </section>`;
+}
+
+function viewFarm() {
+  const a = animal(), st = stageOf(a.growth), k = kindOf(a);
   const left = Math.max(0, DAILY_ROUNDS - state.daily.rounds);
   return `
   ${topbar()}
   <main class="farm">
-    <section class="scene">
-      <div class="sun"></div>
-      <div class="cloud c1" style="animation-delay:-${(Date.now() / 1000) % 40}s"></div>
-      <div class="cloud c2" style="animation-delay:-${(Date.now() / 1000 + 25) % 60}s"></div>
-      <span class="butterfly b1" style="animation-delay:-${(Date.now() / 1000) % 14}s">🦋</span>
-      <span class="butterfly b2" style="animation-delay:-${(Date.now() / 1000 + 5) % 19}s">🦋</span>
-      <span class="flower f1">🌼</span><span class="flower f2">🌷</span><span class="flower f3">🌼</span><span class="flower f4">🌸</span>
-      <div class="hill"></div>
-      <div class="fence"></div>
-      <div class="bubble">${lineOf(a, mood)}</div>
-      <button class="hog-wrap ${mood}" data-act="pet" aria-label="쓰다듬기">
-        ${hedgehogSVG({ mood, stage: st.index })}
-      </button>
-      <div class="nameplate">${esc(a.name)} <small>${st.name} 고슴도치</small></div>
-    </section>
-
+    ${sceneHTML()}
     <section class="panel">
       <div class="card stats">
-        ${bar('배부름', '🍎', a.fullness, 'm-food')}
+        ${bar('배부름', k.food, a.fullness, 'm-food')}
         ${bar('깨끗함', '🫧', a.clean, 'm-clean')}
         ${bar('기분', '💛', a.happy, 'm-happy')}
         ${bar(st.next ? `${st.next.name}까지` : '다 자랐어요', '🌱', st.pct, 'm-grow')}
       </div>
       <div class="care">
-        <button class="btn care-btn" data-act="feed" ${state.items.food <= 0 ? 'data-empty' : ''}>🍎<b>먹이 주기</b><small>${state.items.food}개</small></button>
+        <button class="btn care-btn" data-act="feed" ${state.items.food <= 0 ? 'data-empty' : ''}>${k.food}<b>먹이 주기</b><small>${state.items.food}개</small></button>
         <button class="btn care-btn" data-act="wash" ${state.items.soap <= 0 ? 'data-empty' : ''}>🫧<b>씻겨 주기</b><small>${state.items.soap}개</small></button>
         <button class="btn care-btn" data-act="pet">🤚<b>쓰다듬기</b><small>언제든지</small></button>
       </div>
       <button class="btn primary big" data-act="subjects">📋 사육 업무 하러 가기
         <small>${left > 0 ? `오늘 남은 업무 ${left}번` : '오늘 업무 끝! 연습만 할 수 있어요'}</small></button>
-      <div class="soon">
-        <span>🏡 분양소</span><span>🪴 농장 꾸미기</span><span>📖 동물 도감</span><span>💬 이야기하기</span>
-        <em>곧 열려요</em>
-      </div>
+      <nav class="places">
+        <button class="btn place" data-act="adoptView">🏡<b>분양소</b></button>
+        <button class="btn place" data-act="decorView">🪴<b>꾸미기</b></button>
+        <button class="btn place" data-act="bookView">📖<b>도감</b></button>
+        <button class="btn place locked" data-act="talkSoon">💬<b>이야기</b></button>
+      </nav>
     </section>
   </main>`;
 }
@@ -149,10 +184,21 @@ function viewSubjects() {
     <h2>오늘은 어떤 업무를 할까요?</h2>
     <div class="subject-grid">
       <button class="card subject" data-act="math"><span>🍎</span><b>먹이 나누기</b><small>수학 · 나눗셈</small></button>
+      <button class="card subject" data-act="eng"><span>🔤</span><b>동물 이름표 쓰기</b><small>영어 · 단어</small></button>
       <div class="card subject locked"><span>✏️</span><b>사육 일지 쓰기</b><small>국어 · 받아쓰기 (준비 중)</small></div>
-      <div class="card subject locked"><span>📚</span><b>동물 책 읽기</b><small>영어 · 읽기 (준비 중)</small></div>
     </div>
   </main>`;
+}
+
+function studyTop() {
+  const dots = round.problems.map((_, i) => `<i class="${i < round.idx ? 'done' : i === round.idx ? 'now' : ''}"></i>`).join('');
+  const a = animal();
+  return `
+    <header class="study-top">
+      <button class="back" data-act="quit">← 그만하기</button>
+      <div class="dots">${dots}</div>
+      <span class="buddy ${round.feedback || ''}">${round.practice ? '<small>연습</small>' : ''}${animalImg({ type: a.type, mood: round.feedback === 'right' ? 'love' : round.feedback === 'wrong' ? 'hungry' : 'happy', stage: 2 })}</span>
+    </header>`;
 }
 
 function viewStudy() {
@@ -164,40 +210,161 @@ function viewStudy() {
     k === 'del' ? `<button class="key alt" data-act="key" data-k="del">←</button>`
       : k === 'ok' ? `<button class="key ok" data-act="key" data-k="ok">확인</button>`
         : `<button class="key" data-act="key" data-k="${k}">${k}</button>`).join('');
-  const dots = round.problems.map((_, i) => `<i class="${i < round.idx ? 'done' : i === round.idx ? 'now' : ''}"></i>`).join('');
   return `
   <main class="study">
-    <header class="study-top">
-      <button class="back" data-act="quit">← 그만하기</button>
-      <div class="dots">${dots}</div>
-      <span class="buddy ${round.feedback || ''}">${round.practice ? '<small>연습</small>' : ''}${hedgehogSVG({ mood: round.feedback === 'right' ? 'love' : round.feedback === 'wrong' ? 'hungry' : 'happy', stage: 2 })}</span>
-    </header>
+    ${studyTop()}
     <section class="question card ${round.feedback || ''}">
       <p class="guide">${p.guide}</p>
       ${p.view(round.step, round.input)}
       ${hints}
       ${round.feedback === 'wrong' ? '<p class="again">괜찮아요, 다시 해 봐요!</p>' : ''}
-      ${round.feedback === 'right' ? '<p class="great">정답! 🎉</p>' : ''}
+      ${round.feedback === 'right' ? '<p class="great">정답! 🎉</p>'
+        : `<button class="explain-btn ${round.wrongs >= 2 ? 'pulse' : ''}" data-act="explain">🧱 원리 보기</button>`}
     </section>
     <section class="answer">
       <div class="display ${round.feedback || ''}">${round.feedback === 'right' ? '⭕' : round.input || '<span>?</span>'}</div>
       <div class="keys">${keys}</div>
     </section>
+    ${explain ? viewExplain() : ''}
+  </main>`;
+}
+
+function viewExplain() {
+  const s = explain.steps[explain.i], last = explain.i === explain.steps.length - 1;
+  return `
+  <div class="modal" data-act="explainClose">
+    <div class="modal-card card" data-act="noop">
+      <p class="guide">원리 보기 ${explain.i + 1} / ${explain.steps.length}</p>
+      <h3>${explain.title}</h3>
+      <div class="blocks">${s.html}</div>
+      <p class="explain-text">${s.text}</p>
+      <div class="modal-btns">
+        ${explain.i > 0 ? '<button class="btn" data-act="explainPrev">← 이전</button>' : '<span></span>'}
+        ${last ? '<button class="btn primary" data-act="explainClose">이제 풀어 볼래요</button>' : '<button class="btn primary" data-act="explainNext">다음 →</button>'}
+      </div>
+    </div>
+  </div>`;
+}
+
+function viewEng() {
+  const q = round.problems[round.idx], w = q.word, done = round.feedback === 'right';
+  let hint = '';
+  if (!done && round.hintLevel >= 1) hint = `<div class="hint">💡 우리말 뜻: ${w.ko}</div>`;
+  if (!done && round.hintLevel >= 2 && q.kind === 'spell') hint += `<div class="hint">💡 첫 글자는 <b>${w.w[0]}</b> 예요. 🔊를 누르면 단어를 들려줘요.</div>`;
+
+  let answer;
+  if (done) {
+    answer = `<button class="btn primary big" data-act="next">다음 ▶</button>`;
+  } else if (q.kind === 'choice') {
+    answer = `<div class="opts">${q.options.map((o, i) =>
+      `<button class="btn opt ${round.tried.includes(i) ? 'tried' : ''}" data-act="opt" data-i="${i}">${o}</button>`).join('')}</div>`;
+  } else {
+    let n = 0;
+    const slots = w.w.split('').map(ch => {
+      if (ch === ' ') return '<i class="gap"></i>';
+      const tile = round.picked[n++];
+      return `<b class="slot ${tile !== undefined ? 'filled' : ''}">${tile !== undefined ? q.tiles[tile] : ''}</b>`;
+    }).join('');
+    const tiles = q.tiles.map((ch, i) =>
+      `<button class="tile ${round.picked.includes(i) ? 'used' : ''}" data-act="tile" data-i="${i}">${ch}</button>`).join('');
+    answer = `<div class="slots" data-act="untile">${slots}</div>
+      <div class="tiles">${tiles}<button class="tile back-tile" data-act="untile">←</button></div>`;
+  }
+  return `
+  <main class="study eng">
+    ${studyTop()}
+    <section class="question card ${round.feedback || ''}">
+      <p class="guide">${q.kind === 'choice' ? '뜻을 듣고 알맞은 단어를 골라요' : '뜻을 듣고 글자를 눌러 단어를 완성해요'}</p>
+      <button class="say" data-act="say" aria-label="다시 듣기">🔊</button>
+      <p class="def">${w.def}</p>
+      ${hint}
+      ${round.feedback === 'wrong' ? '<p class="again">괜찮아요, 다시 해 봐요!</p>' : ''}
+      ${done ? `<p class="great">정답! 🎉</p>
+        <p class="reveal"><b>${w.w}</b> <small>${w.pos}</small><br>${w.ko}</p>
+        <p class="ex">${w.ex}</p>` : ''}
+    </section>
+    <section class="answer">${answer}</section>
   </main>`;
 }
 
 function viewResult() {
-  const e = round.earned;
+  const e = round.earned, a = animal();
   return `
   <main class="result card">
-    <div class="onboard-hog">${hedgehogSVG({ mood: 'love', stage: stageOf(animal().growth).index })}</div>
+    <div class="onboard-hog">${animalImg({ type: a.type, mood: 'love', stage: 2 })}</div>
     <h2>업무 끝! 수고했어요 👏</h2>
     ${round.practice
       ? `<p class="sub">오늘 업무는 이미 다 했어요. 연습도 멋져요!</p>`
       : `<div class="rewards"><span>🍎 +${e.food}</span><span>🫧 +${e.soap}</span><span>🪙 +${e.coins}</span></div>
-         <p class="sub">${esc(animal().name)}에게 먹이를 주러 가 볼까요?</p>`}
+         <p class="sub">${esc(a.name)}에게 먹이를 주러 가 볼까요?</p>`}
     <button class="btn primary big" data-act="farm">농장으로 가기</button>
-    <button class="btn" data-act="math">한 번 더 하기</button>
+    <button class="btn" data-act="${round.subject}">한 번 더 하기</button>
+  </main>`;
+}
+
+function viewAdopt() {
+  const myRank = RANKS.findIndex(r => r.name === rankOf(state.xp).name);
+  const cards = Object.entries(ANIMALS).map(([type, k]) => {
+    const mine = state.animals.find(a => a.type === type);
+    const lockedByRank = !mine && myRank < k.rank;
+    let action;
+    if (mine) action = `<p class="owned">✅ ${esc(mine.name)} · 우리 농장 식구</p>`;
+    else if (lockedByRank) action = `<p class="need">🔒 ${RANKS[k.rank].name}가 되면 만날 수 있어요</p>`;
+    else if (adopting === type) action = `
+      <label>이름을 지어 주세요<input id="adoptName" maxlength="8" autocomplete="off"></label>
+      <button class="btn primary" data-act="adoptGo" data-type="${type}">🪙 ${k.price} 내고 분양받기</button>`;
+    else action = `<button class="btn ${state.coins >= k.price ? 'primary' : 'poor'}" data-act="adoptPick" data-type="${type}">🪙 ${k.price} 분양받기</button>`;
+    return `<div class="card shop-card ${mine ? 'mine' : ''}">
+      <div class="shop-img ${lockedByRank ? 'shadow' : ''}">${animalImg({ type, mood: mine ? 'love' : 'happy', stage: 2 })}</div>
+      <b>${k.name}</b>${action}</div>`;
+  }).join('');
+  return `
+  ${topbar()}
+  <main class="shop">
+    <button class="back" data-act="farm">← 농장으로</button>
+    <h2>🏡 분양소</h2>
+    <p class="sub">코인을 모아 새 동물 친구를 데려와요. 사육사 등급이 오르면 더 많은 친구를 만날 수 있어요.</p>
+    <div class="shop-grid">${cards}</div>
+  </main>`;
+}
+
+function viewDecor() {
+  const items = Object.entries(DECOR).map(([id, d]) => {
+    const owned = state.decor.owned.includes(id), placed = Boolean(state.decor.placed[id]);
+    const btn = !owned ? `<button class="btn ${state.coins >= d.price ? 'primary' : 'poor'}" data-act="decorBuy" data-id="${id}">🪙 ${d.price}</button>`
+      : placed ? `<button class="btn" data-act="decorStore" data-id="${id}">넣어 두기</button>`
+        : `<button class="btn primary" data-act="decorPlace" data-id="${id}">농장에 놓기</button>`;
+    return `<div class="shelf-item ${owned ? 'owned' : ''}"><img src="img/decor/${id}.webp" alt=""><b>${d.name}</b>${btn}</div>`;
+  }).join('');
+  return `
+  ${topbar()}
+  <main class="farm decor-mode">
+    ${sceneHTML(true)}
+    <section class="panel">
+      <button class="back" data-act="farm">← 농장으로</button>
+      <h2>🪴 농장 꾸미기</h2>
+      <p class="sub">농장에 놓은 물건은 손가락으로 끌어서 옮길 수 있어요.</p>
+      <div class="shelf">${items}</div>
+    </section>
+  </main>`;
+}
+
+function viewBook() {
+  const cards = Object.entries(ANIMALS).map(([type, k]) => {
+    const mine = state.animals.find(a => a.type === type);
+    if (!mine) return `<div class="card book-card"><div class="shop-img shadow">${animalImg({ type, stage: 2 })}</div><b>???</b><p class="sub">분양받으면 열려요</p></div>`;
+    const open = stageOf(mine.growth).index + 1;
+    const facts = k.facts.map((f, i) => i < open ? `<li>${f}</li>` : `<li class="locked">🔒 ${['', '어린이로', '어른으로'][i]} 자라면 알 수 있어요</li>`).join('');
+    return `<div class="card book-card"><div class="shop-img">${animalImg({ type, mood: 'happy', stage: 2 })}</div>
+      <b>${k.name}</b><small>${esc(mine.name)}</small><ul>${facts}</ul></div>`;
+  }).join('');
+  return `
+  ${topbar()}
+  <main class="shop">
+    <button class="back" data-act="farm">← 농장으로</button>
+    <h2>📖 동물 도감</h2>
+    <p class="sub">동물을 잘 돌봐서 자라면 새로운 사실을 알게 돼요.</p>
+    <div class="shop-grid book-grid">${cards}</div>
   </main>`;
 }
 
@@ -220,27 +387,57 @@ function viewSettings() {
   </main>`;
 }
 
+const VIEWS = { subjects: viewSubjects, settings: viewSettings, adopt: viewAdopt, decor: viewDecor, book: viewBook };
+
 function render() {
   let html;
   if (!state.keeper) html = view === 'join' ? viewJoin() : viewOnboard();
-  else if (view === 'subjects') html = viewSubjects();
   else if (view === 'study' && round) html = viewStudy();
+  else if (view === 'eng' && round) html = viewEng();
   else if (view === 'result' && round) html = viewResult();
-  else if (view === 'settings') html = viewSettings();
-  else html = viewFarm();
+  else html = (VIEWS[view] || viewFarm)();
   app.innerHTML = html + (toast ? `<div class="toast">${toast}</div>` : '');
 }
 
 // ───────── 문제 풀이 ─────────
 
-function startRound() {
+function newRound(subject, problems) {
   round = {
-    problems: makeRound(ROUND_SIZE, state.stats.solved),
+    subject, problems,
     idx: 0, step: 0, input: '', hintLevel: 0, wrongs: 0, feedback: null, locked: false,
+    tried: [], picked: [],
     practice: state.daily.rounds >= DAILY_ROUNDS,
     earned: { food: 0, soap: 0, coins: 0 },
   };
-  go('study');
+}
+
+function startMath() { newRound('math', makeRound(ROUND_SIZE)); go('study'); }
+
+function startEng() {
+  newRound('eng', makeEnglishRound(ROUND_SIZE, state.words));
+  go('eng');
+  speak(round.problems[0].word.def);
+}
+
+// 문제 하나를 맞혔을 때의 보상과 축하 (수학·영어 공통)
+function award(anchor) {
+  round.locked = true;
+  round.feedback = 'right';
+  const first = round.wrongs === 0;
+  state.stats.solved++;
+  state.daily.solved++;
+  if (first) state.stats.firstTry++;
+  if (!round.practice) {
+    const coins = first ? 3 : 1;
+    state.items.food++; state.coins += coins; state.xp += first ? 5 : 3;
+    round.earned.food++; round.earned.coins += coins;
+  }
+  commit();
+  render();
+  sfx.correct();
+  const at = center(anchor);
+  burst(at, ['⭐', '✨', '🌟'], 12, 120);
+  if (!round.practice) { sfx.coin(); rise({ x: at.x, y: at.y - 30 }, `🍎+1  🪙+${first ? 3 : 1}`); }
 }
 
 function submit() {
@@ -256,23 +453,7 @@ function submit() {
   } else if (Number(round.input) === step.answer) {
     round.step++;
     round.input = '';
-    round.locked = true;
-    round.feedback = 'right';
-    const first = round.wrongs === 0;
-    state.stats.solved++;
-    state.daily.solved++;
-    if (first) state.stats.firstTry++;
-    if (!round.practice) {
-      const coins = first ? 3 : 1;
-      state.items.food++; state.coins += coins; state.xp += first ? 5 : 3;
-      round.earned.food++; round.earned.coins += coins;
-    }
-    commit();
-    render();
-    sfx.correct();
-    const at = center('.display');
-    burst(at, ['⭐', '✨', '🌟'], 12, 120);
-    if (!round.practice) { sfx.coin(); rise({ x: at.x, y: at.y - 30 }, `🍎+1  🪙+${first ? 3 : 1}`); }
+    award('.display');
     setTimeout(nextProblem, 1300);
   } else {
     round.wrongs++;
@@ -284,10 +465,28 @@ function submit() {
   }
 }
 
+function engWrong() {
+  round.wrongs++;
+  round.hintLevel = Math.min(2, round.hintLevel + 1);
+  round.feedback = 'wrong';
+  render();
+  sfx.wrong();
+}
+
+function engRight() {
+  const w = round.problems[round.idx].word;
+  if (round.wrongs === 0) state.words[w.w] = (state.words[w.w] || 0) + 1;
+  award('.def');
+  setTimeout(() => speak(`${w.w}. ${w.ex}`), 500);
+}
+
 function nextProblem() {
+  if (!round || (view !== 'study' && view !== 'eng')) return;
   if (round.idx + 1 < round.problems.length) {
-    Object.assign(round, { idx: round.idx + 1, step: 0, input: '', hintLevel: 0, wrongs: 0, feedback: null, locked: false });
+    Object.assign(round, { idx: round.idx + 1, step: 0, input: '', hintLevel: 0, wrongs: 0, feedback: null, locked: false, tried: [], picked: [] });
+    explain = null;
     render();
+    if (round.subject === 'eng') speak(round.problems[round.idx].word.def);
     return;
   }
   if (!round.practice) {
@@ -305,17 +504,18 @@ function growCheck(a, before) {
   const now = stageOf(a.growth);
   if (now.index <= before) return;
   setTimeout(() => {
-    showToast(`🎉 ${esc(a.name)}가 ${now.name} 고슴도치가 됐어요!`);
+    showToast(`🎉 ${esc(iga(a.name))} ${now.name} ${ro(kindOf(a).name)} 자랐어요! 도감에 새 이야기가 열렸어요`);
     sfx.fanfare(); confetti(110);
     burst(center('.hog-wrap'), ['🌟', '🎉', '✨', '💛'], 16, 170);
   }, 900);
 }
 
-const QUIET = new Set(['feed', 'wash', 'pet', 'key', 'sound']); // 자기 소리가 따로 있는 버튼
+const QUIET = new Set(['feed', 'wash', 'pet', 'key', 'sound', 'opt', 'tile', 'untile', 'say', 'noop', 'select']); // 자기 소리가 따로 있는 버튼
 
 // ───────── 버튼 동작 ─────────
 
 const actions = {
+  noop() {},
   start() {
     const k = document.getElementById('keeperName').value.trim();
     const n = document.getElementById('animalName').value.trim();
@@ -323,7 +523,7 @@ const actions = {
     startFarm(k, n);
     go('farm');
   },
-  farm() { round = null; go('farm'); },
+  farm() { round = null; adopting = null; go('farm'); },
   joinView() { go('join'); },
   joinGo() {
     const code = document.getElementById('joinCode').value.trim();
@@ -333,18 +533,25 @@ const actions = {
   },
   subjects() { go('subjects'); },
   settings() { go('settings'); },
-  math() { startRound(); },
-  quit() { round = null; go('farm'); },
+  adoptView() { go('adopt'); },
+  decorView() { go('decor'); },
+  bookView() { go('book'); },
+  talkSoon() { showToast('이야기하기는 조금 더 준비하고 있어요 💬'); },
+  math() { startMath(); },
+  eng() { startEng(); },
+  quit() { round = null; window.speechSynthesis?.cancel(); go('farm'); },
+  select(el) { selectAnimal(el.dataset.id); render(); sfx.squeak(); },
+
   feed() {
     const a = animal(), before = stageOf(a.growth).index;
     if (state.items.food <= 0) { sfx.no(); return showToast('먹이가 없어요. 사육 업무를 하면 받을 수 있어요!'); }
     const from = center('[data-act="feed"]');
     if (!feed(a)) { sfx.no(); return showToast('배가 불러요! 조금 이따 주세요'); }
     render();
-    fly(from, center('.hog-wrap'), '🍎').then(() => {
+    fly(from, center('.hog-wrap'), kindOf(a).food).then(() => {
       setFlash('eating'); render();
       sfx.munch();
-      burst(center('.hog-wrap'), ['🍎', '✨', '💛'], 8, 90);
+      burst(center('.hog-wrap'), [kindOf(a).food, '✨', '💛'], 8, 90);
       growCheck(a, before);
     });
   },
@@ -359,21 +566,15 @@ const actions = {
     growCheck(a, before);
   },
   pet() {
+    if (view !== 'farm') return;
     pet(animal()); setFlash('love', 1200); render();
     sfx.squeak();
     const c = center('.hog-wrap');
     floatUp({ x: c.x, y: c.y - 40 }, ['💛', '💗', '🧡'], 5, 120);
   },
   sound() { toggleSound(); render(); },
-  async update() {
-    showToast('새 버전을 확인하고 있어요');
-    try {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg) await reg.update();
-      if (window.caches) await Promise.all((await caches.keys()).map(k => caches.delete(k)));
-    } catch (e) { /* 그래도 새로 고침은 한다 */ }
-    location.reload();
-  },
+
+  // 수학
   key(el) {
     if (round.locked) return;
     const k = el.dataset.k;
@@ -384,6 +585,84 @@ const actions = {
     else if (round.input.length < 2) round.input = (round.input === '0' ? '' : round.input) + k;
     render();
   },
+  explain() {
+    const p = round.problems[round.idx];
+    const { a, b } = p.pair ? p.pair(round.step) : p;
+    explain = { steps: explainSteps(a, b), i: 0, title: `${a} ÷ ${b}` };
+    render();
+  },
+  explainNext() { explain.i++; render(); },
+  explainPrev() { explain.i--; render(); },
+  explainClose() { explain = null; render(); },
+
+  // 영어
+  say() {
+    const q = round.problems[round.idx], w = q.word;
+    if (round.feedback === 'right') speak(`${w.w}. ${w.ex}`);
+    else if (q.kind === 'spell' && round.hintLevel >= 2) speak(w.w, { rate: 0.7 });
+    else speak(w.def);
+  },
+  opt(el) {
+    if (round.locked) return;
+    const q = round.problems[round.idx], i = Number(el.dataset.i);
+    if (round.tried.includes(i)) return;
+    if (q.options[i] === q.word.w) return engRight();
+    round.tried.push(i);
+    engWrong();
+  },
+  tile(el) {
+    if (round.locked) return;
+    const q = round.problems[round.idx], i = Number(el.dataset.i);
+    if (round.picked.includes(i) || round.picked.length >= q.letters.length) return;
+    round.picked.push(i);
+    if (round.feedback === 'wrong') round.feedback = null;
+    sfx.key();
+    if (round.picked.length < q.letters.length) return render();
+    if (round.picked.map(t => q.tiles[t]).join('') === q.letters.join('')) return engRight();
+    render();
+    const at = round.idx;
+    setTimeout(() => { if (!round || round.locked || round.idx !== at) return; round.picked = []; engWrong(); }, 450);
+  },
+  untile() {
+    if (round.locked || !round.picked.length) return;
+    round.picked.pop();
+    sfx.key();
+    render();
+  },
+  next() { window.speechSynthesis?.cancel(); nextProblem(); },
+
+  // 분양소
+  adoptPick(el) {
+    const k = ANIMALS[el.dataset.type];
+    if (state.coins < k.price) { sfx.no(); return showToast(`코인이 ${k.price - state.coins}개 더 필요해요. 사육 업무로 모아 봐요!`); }
+    adopting = el.dataset.type;
+    render();
+    document.getElementById('adoptName')?.focus();
+  },
+  adoptGo(el) {
+    const type = el.dataset.type, name = document.getElementById('adoptName').value.trim();
+    if (!name) return showToast('이름을 지어 주세요');
+    const a = adopt(type, name, ANIMALS[type].price);
+    if (!a) return showToast('분양받지 못했어요');
+    adopting = null;
+    go('farm');
+    sfx.fanfare(); confetti(110);
+    showToast(`🎉 ${esc(iga(a.name))} 농장에 왔어요! 잘 돌봐 주세요`);
+  },
+
+  // 꾸미기
+  decorBuy(el) {
+    const id = el.dataset.id, d = DECOR[id];
+    if (state.coins < d.price) { sfx.no(); return showToast(`코인이 ${d.price - state.coins}개 더 필요해요`); }
+    if (!buyDecor(id, d.price)) return;
+    placeDecor(id, 30 + Math.random() * 40, 62 + Math.random() * 12);
+    render();
+    sfx.coin();
+    burst(center(`.decor-item[data-id="${id}"]`), ['✨', '🌟'], 8, 80);
+  },
+  decorPlace(el) { placeDecor(el.dataset.id, 30 + Math.random() * 40, 62 + Math.random() * 12); render(); },
+  decorStore(el) { storeDecor(el.dataset.id); render(); },
+
   saveSync() {
     const code = document.getElementById('syncCode').value.trim();
     if (isBuiltIn()) {
@@ -403,6 +682,15 @@ const actions = {
     setConfig({ url, key, code });
     location.reload();
   },
+  async update() {
+    showToast('새 버전을 확인하고 있어요');
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+      if (window.caches) await Promise.all((await caches.keys()).map(k => caches.delete(k)));
+    } catch (e) { /* 그래도 새로 고침은 한다 */ }
+    location.reload();
+  },
   reset() {
     if (confirm('이 기기에 저장된 농장을 지우고 처음부터 시작할까요?')) { resetAll(); go('farm'); }
   },
@@ -415,8 +703,36 @@ document.addEventListener('click', e => {
   actions[el.dataset.act](el);
 });
 
+// 꾸미기 화면에서 물건을 손가락으로 끌어 옮긴다.
+let drag = null;
+document.addEventListener('pointerdown', e => {
+  if (view !== 'decor') return;
+  const el = e.target.closest('.decor-item');
+  if (!el) return;
+  drag = { el, id: el.dataset.id };
+  el.classList.add('dragging');
+  e.preventDefault();
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const r = document.getElementById('scene').getBoundingClientRect();
+  drag.x = clamp(((e.clientX - r.left) / r.width) * 100, 4, 96);
+  drag.y = clamp(((e.clientY - r.top) / r.height) * 100, 8, 94);
+  drag.el.style.left = `${drag.x}%`;
+  drag.el.style.top = `${drag.y}%`;
+});
+const endDrag = () => {
+  if (!drag) return;
+  drag.el.classList.remove('dragging');
+  if (drag.x !== undefined) placeDecor(drag.id, drag.x, drag.y);
+  drag = null;
+};
+document.addEventListener('pointerup', endDrag);
+document.addEventListener('pointercancel', endDrag);
+
 // 다른 기기에서 받아온 값이 들어오면 화면을 다시 그린다(문제 푸는 중에는 건드리지 않는다).
-subscribe(({ remote }) => { if (remote && view !== 'study') render(); });
+const busy = () => view === 'study' || view === 'eng';
+subscribe(({ remote }) => { if (remote && !busy()) render(); });
 onStatus(() => { if (view === 'farm' || view === 'settings') render(); });
 
 tick();
@@ -432,13 +748,13 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   let pendingReload = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return;
-    if (view === 'study') pendingReload = true; else location.reload();
+    if (busy()) pendingReload = true; else location.reload();
   });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     const check = () => reg.update().catch(() => {});
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
-      if (pendingReload && view !== 'study') location.reload(); else check();
+      if (pendingReload && !busy()) location.reload(); else check();
     });
     setInterval(check, 30 * 60 * 1000);
   }).catch(() => {});
