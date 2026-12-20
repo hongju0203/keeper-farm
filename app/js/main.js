@@ -1,5 +1,5 @@
 import { state, subscribe, commit, tick, startFarm, feed, wash, pet, resetAll, adopt, selectAnimal, buyDecor, placeDecor, storeDecor } from './store.js';
-import { APP_VERSION, ROUND_SIZE, DAILY_ROUNDS, RANKS, ANIMALS, DECOR, rankOf, stageOf, HAPPY_LINES } from './data.js';
+import { APP_VERSION, ROUND_SIZE, RANKS, ANIMALS, DECOR, rankOf, stageOf, HAPPY_LINES } from './data.js';
 import { animalImg } from './animal.js';
 import { makeRound, explainSteps, keyOf, remake } from './math.js';
 import { makeEnglishRound, makeQuestion } from './english.js';
@@ -38,6 +38,7 @@ let toast = null;
 let round = null;           // 진행 중인 사육 업무(문제 묶음)
 let explain = null;         // 원리 설명 창: {steps, i, title}
 let adopting = null;
+let parentOk = false;       // 부모님 비밀번호를 통과했는지(농장으로 돌아가면 다시 잠긴다)
 let game = null;            // 진행 중인 놀이: {kind, stop}
 let played = null;          // 방금 끝난 놀이 결과
 const tickets = () => state.items.ticket ?? 1; // 놀이 티켓(처음에 1장)        // 분양소에서 이름을 짓고 있는 동물 종류
@@ -168,7 +169,6 @@ function sceneHTML(edit = false) {
 
 function viewFarm() {
   const a = animal(), st = stageOf(a.growth), k = kindOf(a);
-  const left = Math.max(0, DAILY_ROUNDS - state.daily.rounds);
   return `
   ${topbar()}
   <main class="farm">
@@ -186,8 +186,9 @@ function viewFarm() {
         <button class="btn care-btn" data-act="pet">🤚<b>쓰다듬기</b><small>언제든지</small></button>
       </div>
       <button class="btn primary big" data-act="subjects">📋 사육 업무 하러 가기
-        <small>${left > 0 ? `오늘 남은 업무 ${left}번` : '오늘 업무 끝! 연습만 할 수 있어요'}</small></button>
-      <button class="link" data-act="guideView">❓ 코인과 먹이는 어떻게 받나요?</button>
+        <small>${state.daily.rounds ? `오늘 ${state.daily.rounds}번 했어요! 할 때마다 보상을 받아요` : '할 때마다 먹이와 코인을 받아요'}</small></button>
+      <div class="links"><button class="link" data-act="guideView">❓ 보상 받는 법</button>
+        <button class="link" data-act="bonusView">🙋 칭찬 코인${pendingCount() ? ` <i class="dot">${pendingCount()}</i>` : ''}</button></div>
       <nav class="places">
         <button class="btn place" data-act="playView">🎾<b>놀이터</b></button>
         <button class="btn place" data-act="adoptView">🏡<b>분양소</b></button>
@@ -397,7 +398,7 @@ function viewBook() {
 }
 
 function viewGuide() {
-  const r = rankOf(state.xp), left = Math.max(0, DAILY_ROUNDS - state.daily.rounds);
+  const r = rankOf(state.xp);
   const ranks = RANKS.map((k, i) => {
     const opens = Object.values(ANIMALS).filter(a => a.rank === i && a.price > 0).map(a => a.name).join(', ');
     return `<li class="${k.name === r.name ? 'me' : ''}"><b>${k.badge} ${k.name}</b><span>별 ${k.xp}개부터${opens ? ` · ${opens} 분양 가능` : ''}${k.name === r.name ? ' · 지금 여기!' : ''}</span></li>`;
@@ -416,9 +417,10 @@ function viewGuide() {
         <tr><td>틀렸다가 다시 맞히면</td><td>🍎 1</td><td>🪙 1</td><td>⭐ 3</td></tr>
         <tr><td>업무 한 번(${ROUND_SIZE}문제)을 끝내면</td><td>🫧 1</td><td>🪙 5</td><td>🎟️ 1</td></tr>
       </table>
+      <p class="note">🙋 <b>칭찬 코인</b>: 다른 문제집 풀기 같은 일을 하고 "했어요!"를 누르면, 부모님이 확인하고 코인을 더 주세요. <button class="link" data-act="bonusView">칭찬 코인 보러 가기</button></p>
       <p class="note">💡 틀려도 괜찮아요! 힌트나 🧱 원리 보기를 써도 보상이 줄지 않아요.<br>
       🔁 틀린 문제는 그 업무 끝에 한 번 더 나오고, 다음 업무에서도 복습 문제로 나와요. 한 번에 ${REVIEW_TIMES}번 맞히면 복습 끝!</p>
-      <p class="note">📅 보상은 하루에 업무 ${DAILY_ROUNDS}번까지 받아요. <b>오늘 남은 횟수: ${left}번</b><br>그 뒤에는 연습으로 계속 풀 수 있어요(보상은 없어요).</p>
+      <p class="note">📅 업무는 하루에 몇 번이든 할 수 있고, 할 때마다 보상을 받아요. <b>오늘 한 업무: ${state.daily.rounds}번</b></p>
     </section>
 
     <section class="card how">
@@ -441,6 +443,99 @@ function viewGuide() {
     <button class="btn primary big" data-act="subjects">📋 사육 업무 하러 가기</button>
   </main>`;
 }
+
+// ───────── 칭찬 코인 (부모님이 승인하면 받는 코인) ─────────
+const DEFAULT_MISSIONS = [{ id: 'm1', name: '다른 문제집 풀기', coins: 10 }, { id: 'm2', name: '책 한 권 읽기', coins: 5 }];
+function bonus() {
+  if (!state.bonus) state.bonus = { missions: DEFAULT_MISSIONS.map(m => ({ ...m })), requests: [], log: [] };
+  return state.bonus;
+}
+const pendingCount = () => (state.bonus ? state.bonus.requests.length : 0);
+const when = at => { const d = new Date(at); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const GIFT_SEEN = 'jua-gift-seen';
+
+function grant(name, coins) {
+  const b = bonus(), at = Date.now();
+  state.coins += coins;
+  b.log.unshift({ name, coins, at });
+  b.log.length = Math.min(b.log.length, 30);
+  localStorage.setItem(GIFT_SEEN, String(at));
+  commit();
+}
+
+// 다른 기기에서 부모님이 승인한 코인이 들어오면 알려 준다.
+function checkGifts() {
+  if (!state.bonus || busy() || view === 'parent' || view === 'pin') return;
+  const seen = Number(localStorage.getItem(GIFT_SEEN) || 0);
+  const fresh = state.bonus.log.filter(l => l.at > seen && l.at > Date.now() - 86400000);
+  if (!fresh.length) return;
+  localStorage.setItem(GIFT_SEEN, String(Math.max(...fresh.map(l => l.at))));
+  showToast(`🎉 칭찬 코인 🪙 ${fresh.reduce((n, l) => n + l.coins, 0)}개를 받았어요! (${esc(fresh[0].name)})`);
+  sfx.fanfare(); confetti(90);
+}
+
+function viewBonus() {
+  const b = bonus();
+  const missions = b.missions.map(m => {
+    const waiting = b.requests.some(r => r.mid === m.id);
+    return `<li><b>${esc(m.name)}</b><span>🪙 ${m.coins}</span>${waiting
+      ? '<em>부모님 확인을 기다려요 ⏳</em>'
+      : `<button class="btn primary" data-act="bonusAsk" data-id="${m.id}">했어요! 🙋</button>`}</li>`;
+  }).join('') || '<li><span>아직 정해진 일이 없어요. 부모님께 만들어 달라고 해요!</span></li>';
+  const log = b.log.slice(0, 5).map(l => `<li><b>${esc(l.name)}</b><span>🪙 +${l.coins}</span><em>${when(l.at)}</em></li>`).join('');
+  return `
+  ${topbar()}
+  <main class="shop guide-page">
+    <button class="back" data-act="farm">← 농장으로</button>
+    <h2>🙋 칭찬 코인</h2>
+    <p class="sub">아래의 일을 하고 "했어요!"를 누르면, 부모님이 확인하고 코인을 주세요.</p>
+    <section class="card how"><ul class="asks">${missions}</ul></section>
+    ${log ? `<section class="card how"><h3>🎁 받은 칭찬 코인</h3><ul class="asks log">${log}</ul></section>` : ''}
+    <button class="btn big ${b.requests.length ? 'primary' : ''}" data-act="parentView">👨‍👩‍👧 부모님 확인하기${b.requests.length ? ` (${b.requests.length}건 대기)` : ''}</button>
+  </main>`;
+}
+
+function viewPin() {
+  const has = Boolean(state.parent?.pin);
+  return `
+  <main class="settings card">
+    <button class="back" data-act="bonusView">← 돌아가기</button>
+    <h2>👨‍👩‍👧 부모님 확인</h2>
+    <p class="sub">${has ? '부모님 비밀번호(숫자 4자리)를 눌러 주세요.' : '처음이에요. 부모님만 아는 비밀번호(숫자 4자리)를 정해 주세요. 아이가 스스로 승인하지 못하게 하는 잠금이에요.'}</p>
+    <label>${has ? '비밀번호' : '새 비밀번호'}<input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"></label>
+    <button class="btn primary big" data-act="pinGo">${has ? '확인' : '이 번호로 정하기'}</button>
+    ${has && getConfig() ? '<button class="link" data-act="pinForgot">비밀번호를 잊었어요</button>' : ''}
+  </main>`;
+}
+
+function viewParent() {
+  const b = bonus();
+  const reqs = b.requests.map(r => `<li><b>${esc(r.name)}</b><span>🪙 ${r.coins}</span><em>${when(r.at)}</em>
+      <button class="btn primary" data-act="reqOk" data-id="${r.id}">승인</button><button class="btn" data-act="reqNo" data-id="${r.id}">거절</button></li>`).join('')
+    || '<li><span>기다리는 요청이 없어요.</span></li>';
+  const missions = b.missions.map(m => `<li><b>${esc(m.name)}</b><span>🪙 ${m.coins}</span><button class="btn" data-act="missionDel" data-id="${m.id}">삭제</button></li>`).join('');
+  const log = b.log.slice(0, 10).map(l => `<li><b>${esc(l.name)}</b><span>🪙 +${l.coins}</span><em>${when(l.at)}</em></li>`).join('');
+  return `
+  <main class="settings card parent">
+    <button class="back" data-act="farm">← 농장으로 (잠그기)</button>
+    <h2>👨‍👩‍👧 칭찬 코인 관리</h2>
+    <h3>승인을 기다리는 요청</h3>
+    <ul class="asks">${reqs}</ul>
+    <h3>바로 코인 주기</h3>
+    <div class="row"><label>이유<input id="giftName" maxlength="20" placeholder="예: 심부름을 잘했어요" autocomplete="off"></label>
+      <label class="num">코인<input id="giftCoins" type="number" inputmode="numeric" min="1" max="100" value="10"></label>
+      <button class="btn primary" data-act="giftGo">주기</button></div>
+    <h3>아이가 요청할 수 있는 일</h3>
+    <ul class="asks">${missions}</ul>
+    <div class="row"><label>할 일<input id="missionName" maxlength="20" placeholder="예: 피아노 연습 30분" autocomplete="off"></label>
+      <label class="num">코인<input id="missionCoins" type="number" inputmode="numeric" min="1" max="100" value="10"></label>
+      <button class="btn" data-act="missionAdd">추가</button></div>
+    ${log ? `<h3>준 기록</h3><ul class="asks log">${log}</ul>` : ''}
+    <h3>비밀번호</h3>
+    <button class="btn" data-act="pinReset">비밀번호 바꾸기</button>
+  </main>`;
+}
+const coinsFrom = id => clamp(Math.round(Number(document.getElementById(id).value) || 0), 0, 100);
 
 // ───────── 놀이터 ─────────
 function viewPlay() {
@@ -527,7 +622,7 @@ function viewSettings() {
   </main>`;
 }
 
-const VIEWS = { play: viewPlay, guide: viewGuide, subjects: viewSubjects, settings: viewSettings, adopt: viewAdopt, decor: viewDecor, book: viewBook };
+const VIEWS = { bonus: viewBonus, pin: viewPin, parent: viewParent, play: viewPlay, guide: viewGuide, subjects: viewSubjects, settings: viewSettings, adopt: viewAdopt, decor: viewDecor, book: viewBook };
 
 function render() {
   if (game?.stop && document.getElementById('stage')) return; // 놀이 중에는 화면을 다시 그리지 않는다
@@ -561,7 +656,7 @@ function newRound(subject, problems) {
     subject, problems,
     idx: 0, step: 0, input: '', hintLevel: 0, wrongs: 0, feedback: null, locked: false,
     tried: [], picked: [], retries: 0, cleared: false,
-    practice: state.daily.rounds >= DAILY_ROUNDS,
+    practice: false, // 예전의 하루 한도(연습 모드)는 없앴다
     earned: { food: 0, soap: 0, coins: 0 },
   };
 }
@@ -704,7 +799,7 @@ const actions = {
     startFarm(k, n);
     go('farm');
   },
-  farm() { round = null; adopting = null; game?.stop?.(); game = null; go('farm'); },
+  farm() { round = null; adopting = null; parentOk = false; game?.stop?.(); game = null; go('farm'); },
   joinView() { go('join'); },
   joinGo() {
     const code = document.getElementById('joinCode').value.trim();
@@ -718,6 +813,63 @@ const actions = {
   decorView() { go('decor'); },
   bookView() { go('book'); },
   guideView() { round = null; go('guide'); },
+  bonusView() { round = null; parentOk = false; go('bonus'); },
+  bonusAsk(el) {
+    const b = bonus(), m = b.missions.find(x => x.id === el.dataset.id);
+    if (!m || b.requests.some(r => r.mid === m.id)) return;
+    b.requests.push({ id: `r${Date.now()}`, mid: m.id, name: m.name, coins: m.coins, at: Date.now() });
+    commit(); render();
+    showToast('부모님께 알렸어요! 확인해 주시면 코인을 받아요 🙋');
+  },
+  parentView() { go(parentOk ? 'parent' : 'pin'); document.getElementById('pinInput')?.focus(); },
+  pinGo() {
+    const v = document.getElementById('pinInput').value.trim();
+    if (!/^\d{4}$/.test(v)) return showToast('숫자 4자리를 눌러 주세요');
+    if (!state.parent?.pin) { state.parent = { pin: v }; commit(); }
+    else if (state.parent.pin !== v) { sfx.no(); return showToast('비밀번호가 달라요'); }
+    parentOk = true;
+    go('parent');
+  },
+  pinForgot() {
+    const code = prompt('기기 연동에 쓰는 가족 코드를 적으면 비밀번호를 새로 정할 수 있어요.');
+    if (code === null) return;
+    if (code.trim() !== getConfig()?.code) return showToast('가족 코드가 달라요');
+    state.parent = { pin: null }; commit(); render();
+  },
+  pinReset() { state.parent = { pin: null }; parentOk = false; commit(); go('pin'); },
+  reqOk(el) {
+    const b = bonus(), i = b.requests.findIndex(r => r.id === el.dataset.id);
+    if (i < 0) return;
+    const [r] = b.requests.splice(i, 1);
+    grant(r.name, r.coins); render();
+    sfx.fanfare(); confetti(90);
+    showToast(`🪙 ${r.coins}개를 주었어요`);
+  },
+  reqNo(el) {
+    const b = bonus();
+    b.requests = b.requests.filter(r => r.id !== el.dataset.id);
+    commit(); render();
+  },
+  giftGo() {
+    const name = document.getElementById('giftName').value.trim() || '부모님의 칭찬', coins = coinsFrom('giftCoins');
+    if (coins < 1) return showToast('코인은 1~100개로 적어 주세요');
+    grant(name, coins); render();
+    sfx.fanfare(); confetti(90);
+    showToast(`🪙 ${coins}개를 주었어요`);
+  },
+  missionAdd() {
+    const name = document.getElementById('missionName').value.trim(), coins = coinsFrom('missionCoins');
+    if (!name || coins < 1) return showToast('할 일과 코인(1~100)을 적어 주세요');
+    const b = bonus();
+    if (b.missions.length >= 8) return showToast('할 일은 8개까지 만들 수 있어요');
+    b.missions.push({ id: `m${Date.now()}`, name, coins });
+    commit(); render();
+  },
+  missionDel(el) {
+    const b = bonus();
+    b.missions = b.missions.filter(m => m.id !== el.dataset.id);
+    commit(); render();
+  },
   playView() { round = null; go('play'); },
   playGo(el) {
     if (tickets() <= 0) { sfx.no(); return showToast('놀이 티켓이 없어요. 사육 업무를 한 번 끝내면 1장 받아요!'); }
@@ -894,9 +1046,11 @@ const actions = {
   },
 };
 
+const PARENT_ONLY = new Set(['reqOk', 'reqNo', 'giftGo', 'missionAdd', 'missionDel', 'pinReset']);
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || !actions[el.dataset.act]) return;
+  if (PARENT_ONLY.has(el.dataset.act) && !parentOk) return;
   if (!QUIET.has(el.dataset.act)) sfx.tap();
   actions[el.dataset.act](el);
 });
@@ -930,7 +1084,7 @@ document.addEventListener('pointercancel', endDrag);
 
 // 다른 기기에서 받아온 값이 들어오면 화면을 다시 그린다(문제 푸는 중에는 건드리지 않는다).
 const busy = () => view === 'study' || view === 'eng' || view === 'game';
-subscribe(({ remote }) => { if (remote && !busy()) render(); });
+subscribe(({ remote }) => { if (remote && !busy()) { render(); checkGifts(); } });
 onStatus(() => { if (view === 'farm' || view === 'settings') render(); });
 
 tick();

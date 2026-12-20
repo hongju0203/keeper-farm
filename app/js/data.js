@@ -1,9 +1,8 @@
 // 게임 규칙 숫자 모음. 여기만 고치면 난이도·보상이 바뀐다.
 
-export const APP_VERSION = '0.8 (놀이터)';  // 올릴 때마다 바꿔서 기기에 새 버전이 떴는지 확인한다
+export const APP_VERSION = '0.9 (칭찬 코인·한도 없음)';  // 올릴 때마다 바꿔서 기기에 새 버전이 떴는지 확인한다
 
 export const ROUND_SIZE = 5;        // 한 번의 사육 업무 = 문제 5개
-export const DAILY_ROUNDS = 4;      // 하루에 보상을 받는 업무 횟수. 넘으면 연습만 가능.
 
 export const RANKS = [
   { name: '수습 사육사', xp: 0, badge: '🌱' },

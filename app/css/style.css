@@ -445,3 +445,20 @@ label input:focus { border-color: var(--mint-d); }
 .g-item.star { filter: drop-shadow(0 0 8px #ffd86b); }
 .g-item.rock { font-size: clamp(2.4rem, 8vmin, 3.4rem); }
 .g-item.bg { font-size: clamp(2.6rem, 10vmin, 4.2rem); opacity: .75; z-index: 0; }
+
+/* v0.9 칭찬 코인 */
+.links { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; }
+.dot { font-style: normal; background: #ff8f8f; color: #fff; border-radius: 99px; padding: 0 7px; font-size: .8rem; }
+.asks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.asks li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #f7f3ea; border-radius: 14px; padding: 10px 12px; font-size: 1.05rem; }
+.asks li b { font-weight: 400; flex: 1; min-width: 8em; word-break: keep-all; }
+.asks li em { font-style: normal; font-size: .85rem; opacity: .7; }
+.asks .btn { padding: 8px 14px; font-size: 1rem; }
+.asks.log li { background: #fff6d6; font-size: .95rem; }
+.parent { max-width: 640px; }
+.row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.row label { flex: 1; min-width: 10em; }
+.row label.num { flex: 0 0 5.5em; min-width: 0; }
+.row label input { width: 100%; }
+.note .link { display: inline; padding: 0; }
+.settings.parent { width: min(94vw, 640px); }
