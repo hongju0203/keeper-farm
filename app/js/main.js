@@ -1,5 +1,5 @@
 import { state, subscribe, commit, tick, startFarm, feed, wash, pet, resetAll } from './store.js';
-import { ROUND_SIZE, DAILY_ROUNDS, rankOf, stageOf, HAPPY_LINES } from './data.js';
+import { APP_VERSION, ROUND_SIZE, DAILY_ROUNDS, rankOf, stageOf, HAPPY_LINES } from './data.js';
 import { hedgehogSVG } from './hedgehog.js';
 import { makeRound } from './math.js';
 import { sfx, toggle as toggleSound, isOn as soundOn } from './sfx.js';
@@ -212,6 +212,8 @@ function viewSettings() {
     <label>공개 키<input id="syncKey" value="${esc(cfg.key || '')}" autocomplete="off"></label>`}
     <label>가족 코드 (8자 이상)<input id="syncCode" value="${esc(cfg.code || '')}" autocomplete="off"></label>
     <button class="btn primary" data-act="saveSync">저장하고 연결</button>
+    <h3>앱 버전</h3>
+    <p class="sub">${APP_VERSION} <button class="link" data-act="update">새 버전 확인</button></p>
     <h3>초기화</h3>
     <button class="btn danger" data-act="reset">이 기기의 농장 처음부터 다시 시작</button>
   </main>`;
@@ -353,6 +355,15 @@ const actions = {
     floatUp({ x: c.x, y: c.y - 40 }, ['💛', '💗', '🧡'], 5, 120);
   },
   sound() { toggleSound(); render(); },
+  async update() {
+    showToast('새 버전을 확인하고 있어요');
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+      if (window.caches) await Promise.all((await caches.keys()).map(k => caches.delete(k)));
+    } catch (e) { /* 그래도 새로 고침은 한다 */ }
+    location.reload();
+  },
   key(el) {
     if (round.locked) return;
     const k = el.dataset.k;
@@ -405,6 +416,20 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 initSync();
 render();
 
+// 새 버전이 올라오면 받아서 바로 바꿔 끼운다(문제 푸는 중에는 끝난 뒤에).
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let pendingReload = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    if (view === 'study') pendingReload = true; else location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      if (pendingReload && view !== 'study') location.reload(); else check();
+    });
+    setInterval(check, 30 * 60 * 1000);
+  }).catch(() => {});
 }
