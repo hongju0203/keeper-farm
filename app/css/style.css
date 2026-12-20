@@ -182,3 +182,33 @@ label input:focus { border-color: var(--mint-d); }
 .care-btn:active, .key:active, .subject:active { transform: translateY(3px) scale(.96); }
 .hog-wrap:active .hog-size { transform: scale(calc(var(--s, 1) * .94)); }
 .hog-size { transition: transform .12s; }
+
+/* 수학 문제 모양 */
+.guide { font-size: .95rem; opacity: .6; }
+.bx { display: inline-grid; place-items: center; min-width: 1.5em; height: 1.5em; padding: 0 .15em; border-radius: 10px; border: 3px solid #e6d6bd; background: #fffdf8; font-weight: 400; vertical-align: middle; line-height: 1; }
+.bx.wide { min-width: 2.1em; }
+.bx.now { border-color: #ffb84d; background: #fff6d6; animation: pulse 1.1s ease-in-out infinite; }
+.bx.done { border-color: var(--mint-d); background: #e9f8f0; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(255, 184, 77, .3); } }
+
+.split { display: flex; align-items: center; justify-content: center; gap: .35em; font-size: 1.7rem; flex-wrap: wrap; }
+.split-main { font-size: 1.15em; }
+.split-brace { width: .5em; height: 3.4em; border: 3px solid var(--ink); border-right: 0; border-radius: 12px 0 0 12px; opacity: .5; }
+.split-rows { display: grid; gap: .45em; text-align: left; }
+.split-arrow { opacity: .5; }
+
+.formula .bx { font-size: .9em; }
+
+.vdiv { border-collapse: separate; border-spacing: 0; font-size: 2.1rem; margin: 0 auto; }
+.vdiv td { width: 1.7em; height: 1.75em; text-align: center; padding: 2px; }
+.vdiv .dv { text-align: right; white-space: nowrap; padding-right: 0; }
+.vdiv .dv span { font-size: 1.35em; margin-left: .05em; }
+.vdiv .top { border-top: 3px solid var(--ink); }
+.vdiv .under td:nth-child(n+2) { border-bottom: 3px solid var(--ink); }
+.vdiv .bx { font-size: .9em; }
+
+.lpuz { display: grid; grid-template-columns: auto auto auto; gap: .4em .5em; align-items: center; justify-items: center; font-size: 1.8rem; }
+.lpuz .n-main { background: #d9dcff; border-radius: 12px; padding: .25em .5em; }
+.lpuz .op { font-size: .8em; opacity: .75; text-align: center; line-height: 1.2; }
+
+.story-eq { font-size: 1.7rem; }

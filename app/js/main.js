@@ -157,8 +157,9 @@ function viewSubjects() {
 
 function viewStudy() {
   const p = round.problems[round.idx];
-  // 작은 화면에서 숫자판이 밀려나지 않게 가장 최근 힌트 하나만 보여 준다.
-  const hints = round.hintLevel ? `<div class="hint">💡 ${p.hints[round.hintLevel - 1]}</div>` : '';
+  // 지금 채우는 칸의 힌트만, 작은 화면에서 숫자판이 밀려나지 않게 가장 최근 것 하나만 보여 준다.
+  const step = p.steps[Math.min(round.step, p.steps.length - 1)];
+  const hints = round.hintLevel && round.feedback !== 'right' ? `<div class="hint">💡 ${step.hints[round.hintLevel - 1]}</div>` : '';
   const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9, 'del', 0, 'ok'].map(k =>
     k === 'del' ? `<button class="key alt" data-act="key" data-k="del">←</button>`
       : k === 'ok' ? `<button class="key ok" data-act="key" data-k="ok">확인</button>`
@@ -172,14 +173,14 @@ function viewStudy() {
       <span class="buddy ${round.feedback || ''}">${round.practice ? '<small>연습</small>' : ''}${hedgehogSVG({ mood: round.feedback === 'right' ? 'love' : round.feedback === 'wrong' ? 'hungry' : 'happy', stage: 2 })}</span>
     </header>
     <section class="question card ${round.feedback || ''}">
-      <p class="${p.isFormula ? 'formula' : 'qtext'}">${p.text}</p>
-      ${p.visual}
+      <p class="guide">${p.guide}</p>
+      ${p.view(round.step, round.input)}
       ${hints}
       ${round.feedback === 'wrong' ? '<p class="again">괜찮아요, 다시 해 봐요!</p>' : ''}
       ${round.feedback === 'right' ? '<p class="great">정답! 🎉</p>' : ''}
     </section>
     <section class="answer">
-      <div class="display ${round.feedback || ''}">${round.input || '<span>?</span>'}</div>
+      <div class="display ${round.feedback || ''}">${round.feedback === 'right' ? '⭕' : round.input || '<span>?</span>'}</div>
       <div class="keys">${keys}</div>
     </section>
   </main>`;
@@ -235,7 +236,7 @@ function render() {
 function startRound() {
   round = {
     problems: makeRound(ROUND_SIZE, state.stats.solved),
-    idx: 0, input: '', hintLevel: 0, wrongs: 0, feedback: null, locked: false,
+    idx: 0, step: 0, input: '', hintLevel: 0, wrongs: 0, feedback: null, locked: false,
     practice: state.daily.rounds >= DAILY_ROUNDS,
     earned: { food: 0, soap: 0, coins: 0 },
   };
@@ -245,7 +246,16 @@ function startRound() {
 function submit() {
   if (round.locked || round.input === '') return;
   const p = round.problems[round.idx];
-  if (Number(round.input) === p.answer) {
+  const step = p.steps[round.step];
+  if (Number(round.input) === step.answer && round.step + 1 < p.steps.length) {
+    // 칸 하나를 맞혔고 아직 채울 칸이 남았다
+    Object.assign(round, { step: round.step + 1, input: '', hintLevel: 0, feedback: null });
+    render();
+    sfx.stepOk();
+    burst(center('.bx.now'), ['✨'], 4, 50);
+  } else if (Number(round.input) === step.answer) {
+    round.step++;
+    round.input = '';
     round.locked = true;
     round.feedback = 'right';
     const first = round.wrongs === 0;
@@ -266,7 +276,7 @@ function submit() {
     setTimeout(nextProblem, 1300);
   } else {
     round.wrongs++;
-    round.hintLevel = Math.min(p.hints.length, round.hintLevel + 1);
+    round.hintLevel = Math.min(step.hints.length, round.hintLevel + 1);
     round.feedback = 'wrong';
     round.input = '';
     render();
@@ -276,7 +286,7 @@ function submit() {
 
 function nextProblem() {
   if (round.idx + 1 < round.problems.length) {
-    Object.assign(round, { idx: round.idx + 1, input: '', hintLevel: 0, wrongs: 0, feedback: null, locked: false });
+    Object.assign(round, { idx: round.idx + 1, step: 0, input: '', hintLevel: 0, wrongs: 0, feedback: null, locked: false });
     render();
     return;
   }

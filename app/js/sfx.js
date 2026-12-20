@@ -58,6 +58,7 @@ export const sfx = {
     [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.16, { type: 'triangle', vol: 0.13, at: i * 0.08 }));
     vibrate([15, 40, 25]);
   },
+  stepOk() { tone(784, 0.09, { type: 'triangle', vol: 0.1 }); tone(1047, 0.12, { type: 'triangle', vol: 0.1, at: 0.07 }); vibrate(12); },
   wrong() { tone(330, 0.22, { vol: 0.1, to: 240 }); vibrate(30); },
   coin() { tone(988, 0.08, { type: 'square', vol: 0.04, at: 0.3 }); tone(1319, 0.2, { type: 'square', vol: 0.04, at: 0.38 }); },
   munch() { [0, 0.16, 0.32].forEach(at => { noise(0.09, { at, vol: 0.16, freq: 700 }); tone(190, 0.07, { type: 'square', vol: 0.03, at }); }); vibrate([10, 60, 10, 60, 10]); },

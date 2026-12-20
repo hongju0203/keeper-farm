@@ -1,57 +1,180 @@
-// 수학: 나눗셈 시작 단계 샘플 문제. 2단계에서 진도 문제 기반 세트로 바꾼다.
+// 수학: 나머지가 없는 (두 자리 수) ÷ (한 자리 수).
+// 원리셈 초등3 4권 1주차의 다섯 유형을 그대로 따른다:
+//   가르기(수 막대) → 가로셈 → 세로셈 → ㄱ자 퍼즐 → 문장제
+// 문제 하나는 여러 칸(steps)을 차례로 채우는 방식이다.
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const pick = arr => arr[rnd(0, arr.length - 1)];
 
-// 지금까지 푼 문제 수에 따라 조금씩 어려워진다.
-function levelOf(solved) { return solved < 10 ? 0 : solved < 30 ? 1 : 2; }
-
-const LEVELS = [
-  { types: ['share'], b: [2, 5], q: [1, 5] },
-  { types: ['share', 'share', 'group', 'inverse', 'div'], b: [2, 6], q: [2, 7] },
-  { types: ['share', 'group', 'inverse', 'div', 'div'], b: [2, 9], q: [2, 9] },
-];
-
-const apples = n => '🍎'.repeat(n);
-
-function build(type, a, b, q, animalName) {
-  const answer = q;
-  let text, visual = '';
-  if (type === 'share') {
-    text = `먹이 ${a}개를 고슴도치 ${b}마리에게 똑같이 나눠 주려고 해요. 한 마리에게 몇 개씩 줄 수 있을까요?`;
-    if (a <= 30) visual = `<div class="pics">${apples(a)}</div><div class="pics big">${'🦔'.repeat(b)}</div>`;
-  } else if (type === 'group') {
-    text = `먹이 ${a}개를 한 그릇에 ${b}개씩 담으려고 해요. 그릇은 몇 개 필요할까요?`;
-    if (a <= 30) visual = `<div class="pics">${apples(a)}</div>`;
-  } else if (type === 'inverse') {
-    text = `${b} × □ = ${a}`;
-  } else {
-    text = `${a} ÷ ${b} = □`;
-  }
-
-  const skip = Array.from({ length: q }, (_, i) => b * (i + 1)).join(', ');
-  const hint1 = type === 'share' ? `${b}마리에게 하나씩 차례차례 나눠 준다고 생각해 봐요.`
-    : type === 'group' ? `${b}개씩 묶어서 세어 봐요.`
-    : `${b}단 곱셈구구를 떠올려 봐요. ${b} × □ = ${a}`;
-  const hint2 = `${b}씩 뛰어 세어 봐요: ${skip}<br>몇 번 뛰었을까요?`;
-  // 마지막 힌트는 답을 말해 주지 않고 그림을 세어 보게 한다.
-  const groups = type === 'group'
-    ? { n: q, each: b, ask: '그릇이 몇 개인지 세어 봐요.' }
-    : { n: b, each: q, ask: '한 접시에 몇 개인지 세어 봐요.' };
-  const hint3 = `<div class="plates">${Array.from({ length: groups.n }, () => `<span class="plate">${apples(groups.each)}</span>`).join('')}</div>${groups.ask}`;
-
-  return { type, a, b, answer, text, visual, isFormula: type === 'inverse' || type === 'div', hints: [hint1, hint2, hint3] };
+// 숫자 뒤에 붙는 조사 고르기 (예: 3은/4는, 6으로/7로)
+function jo(n, kind) {
+  const d = Math.abs(n) % 10;
+  const batchim = [0, 1, 3, 6, 7, 8].includes(d);
+  if (kind === '으로') return `${n}${batchim && ![1, 7, 8].includes(d) ? '으로' : '로'}`;
+  const [withB, without] = { 은: ['은', '는'], 이: ['이', '가'], 을: ['을', '를'], 과: ['과', '와'] }[kind];
+  return `${n}${batchim ? withB : without}`;
 }
 
-export function makeRound(count, solved) {
-  const L = LEVELS[levelOf(solved)];
+const skipCount = (b, upTo) => Array.from({ length: upTo / b }, (_, i) => b * (i + 1)).join(', ');
+
+// 두 자리 수 a = b × q (q는 11 이상). noRound: 몫이 20, 30 같은 수가 아니게.
+function pickDiv({ noRound = false } = {}) {
+  for (;;) {
+    const b = rnd(2, 9);
+    const q = rnd(11, Math.floor(99 / b));
+    if (q < 11 || (noRound && q % 10 === 0)) continue;
+    return { a: b * q, b, q };
+  }
+}
+
+// 십의 자리부터 가르기: 56 ÷ 4 → 40 ÷ 4 와 16 ÷ 4
+function parts(a, b) {
+  const q = a / b;
+  const T = b * 10 * Math.floor(q / 10);
+  return { T, R: a - T, qT: T / b, qR: (a - T) / b };
+}
+
+// 가로셈·퍼즐·문장제에서 쓰는 공통 힌트 (문제집의 가르기 방법)
+function divideHints(a, b) {
+  const { T, R, qT, qR } = parts(a, b);
+  if (R === 0) return [`${Math.floor(a / 10)} ÷ ${b} 를 먼저 구하고 뒤에 0을 붙여요.`];
+  return [
+    `십의 자리부터 나눠요. ${a} = ${T} + ${jo(R, '으로')} 갈라서 생각해 봐요.`,
+    `${T} ÷ ${b} = ${qT} 이에요. 그럼 ${R} ÷ ${b} 는 얼마일까요?`,
+    `${T} ÷ ${b} = ${qT}, ${R} ÷ ${b} = ${qR}<br>두 몫을 더해 봐요.`,
+  ];
+}
+
+// i번째 칸: 지난 칸은 답, 지금 칸은 입력 중인 수, 남은 칸은 빈칸으로 그린다.
+function boxer(steps, i, input) {
+  return (k, cls = '') => k < i ? `<b class="bx done ${cls}">${steps[k].answer}</b>`
+    : k === i ? `<b class="bx now ${cls}">${input || '?'}</b>`
+      : `<b class="bx ${cls}"></b>`;
+}
+
+// ① 가르기
+function makeSplit() {
+  const { a, b, q } = pickDiv({ noRound: true });
+  const { T, R, qT, qR } = parts(a, b);
+  const steps = [
+    { answer: qT, hints: [`${T / 10} ÷ ${b} 를 먼저 구하고 뒤에 0을 붙여요.`, `${b} × □ = ${T / 10} 를 찾고, 그 수 뒤에 0을 붙여요.`] },
+    { answer: qR, hints: [`${b}단 곱셈구구를 떠올려요. ${b} × □ = ${R}`, `${b}씩 뛰어 세어 봐요: ${skipCount(b, R)}<br>몇 번 뛰었을까요?`] },
+    { answer: q, hints: [`위에서 구한 두 수를 더해요. ${qT} + ${qR}`] },
+  ];
+  return {
+    type: 'split', a, b, steps, guide: '수를 갈라서 나눠 보아요',
+    view(i, input) {
+      const bx = boxer(steps, i, input);
+      return `<div class="split">
+        <span class="split-main">${a} ÷ ${b}</span>
+        <span class="split-brace"></span>
+        <div class="split-rows"><div>${T} ÷ ${b} = ${bx(0)}</div><div>${R} ÷ ${b} = ${bx(1)}</div></div>
+        <span class="split-arrow">→</span>${bx(2, 'wide')}
+      </div>`;
+    },
+  };
+}
+
+// ② 가로셈
+function makeLine() {
+  const { a, b, q } = pickDiv();
+  const steps = [{ answer: q, hints: divideHints(a, b) }];
+  return {
+    type: 'line', a, b, steps, guide: '나눗셈을 하세요',
+    view(i, input) { return `<p class="formula">${a} ÷ ${b} = ${boxer(steps, i, input)(0, 'wide')}</p>`; },
+  };
+}
+
+// ③ 세로셈
+function makeVertical() {
+  const { a, b, q } = pickDiv({ noRound: true });
+  const a1 = Math.floor(a / 10), a2 = a % 10, qt = Math.floor(q / 10), qo = q % 10;
+  const p1 = b * qt, r1 = a1 - p1, r = r1 * 10 + a2;
+  const steps = [
+    { answer: qt, hints: [`십의 자리 숫자 ${a1} 안에 ${jo(b, '이')} 몇 번 들어갈까요?`, `${b} × ${qt} = ${b * qt} (좋아요), ${b} × ${qt + 1} = ${b * (qt + 1)} (${a1}보다 커요)`] },
+    { answer: p1, hints: [`${b} × ${qt} 는 얼마일까요?`] },
+    { answer: r, hints: [r1 > 0 ? `${a1} 빼기 ${jo(p1, '은')} ${r1}이에요. 일의 자리 ${jo(a2, '은')} 그대로 내려 써요.` : `${a1} 빼기 ${jo(p1, '은')} 0이에요. 일의 자리 ${a2}만 내려 써요.`, `${a} − ${p1 * 10} 을 계산해 봐요.`] },
+    { answer: qo, hints: [`${jo(r, '을')} ${jo(b, '으로')} 나눠요. ${b} × □ = ${r}`, `${b}씩 뛰어 세어 봐요: ${skipCount(b, r)}<br>몇 번 뛰었을까요?`] },
+  ];
+  return {
+    type: 'vertical', a, b, steps, guide: '세로셈으로 계산하세요',
+    view(i, input) {
+      const bx = boxer(steps, i, input);
+      const rRow = i > 2 ? `<td>${r1 || ''}</td><td>${a2}</td>` : `<td colspan="2">${bx(2, 'wide')}</td>`;
+      const end = i >= steps.length
+        ? `<tr class="under"><td></td><td>${r1 || ''}</td><td>${a2}</td></tr><tr><td></td><td></td><td>0</td></tr>` : '';
+      return `<table class="vdiv">
+        <tr><td></td><td>${bx(0)}</td><td>${bx(3)}</td></tr>
+        <tr><td class="dv">${b} <span>)</span></td><td class="top">${a1}</td><td class="top">${a2}</td></tr>
+        <tr class="under"><td></td><td>${bx(1)}</td><td></td></tr>
+        <tr><td></td>${rRow}</tr>${end}
+      </table>`;
+    },
+  };
+}
+
+// ④ ㄱ자 퍼즐: 같은 수를 오른쪽과 아래쪽으로 각각 나눈다
+function makePuzzle() {
+  for (;;) {
+    const a = rnd(24, 96);
+    const ds = [2, 3, 4, 5, 6, 7, 8].filter(d => a % d === 0 && a / d >= 11);
+    if (ds.length < 2) continue;
+    const b1 = pick(ds), b2 = pick(ds.filter(d => d !== b1));
+    const steps = [
+      { answer: a / b1, hints: divideHints(a, b1) },
+      { answer: a / b2, hints: divideHints(a, b2) },
+    ];
+    return {
+      type: 'puzzle', a, b: b1, steps, guide: '빈 곳에 알맞은 수를 써넣으세요',
+      view(i, input) {
+        const bx = boxer(steps, i, input);
+        return `<div class="lpuz">
+          <span class="n n-main">${a}</span><span class="op">÷ ${b1} →</span>${bx(0, 'wide')}
+          <span class="op">÷ ${b2}<br>↓</span><i></i><i></i>
+          ${bx(1, 'wide')}
+        </div>`;
+      },
+    };
+  }
+}
+
+// ⑤ 문장제: 식을 세우고 답을 구한다
+const STORIES = [
+  (a, b) => [`고슴도치 먹이 ${a}개를 한 그릇에 ${b}개씩 담으려고 해요. 그릇은 모두 몇 개 필요할까요?`, '개'],
+  (a, b) => [`당근 ${a}개를 토끼 ${b}마리에게 똑같이 나눠 주려고 해요. 한 마리에게 몇 개씩 줄 수 있을까요?`, '개'],
+  (a, b) => [`건초 ${a}묶음을 하루에 ${b}묶음씩 주려고 해요. 며칠 동안 줄 수 있을까요?`, '일'],
+  (a, b) => [`동물 친구 ${a}마리가 한 우리에 ${b}마리씩 살아요. 우리는 모두 몇 개일까요?`, '개'],
+  (a, b) => [`물고기 ${a}마리를 펭귄 ${b}마리에게 똑같이 나눠 주려고 해요. 한 마리가 몇 마리씩 먹을까요?`, '마리'],
+  (a, b) => [`농장 울타리 ${a}칸을 하루에 ${b}칸씩 칠하려고 해요. 며칠이 걸릴까요?`, '일'],
+];
+
+function makeStory() {
+  const { a, b, q } = pickDiv();
+  const [text, unit] = pick(STORIES)(a, b);
+  const steps = [
+    { answer: b, hints: [`전체 ${jo(a, '을')} 몇씩 나누는지 문제에서 찾아봐요.`, `${a} ÷ □ 에서 □ 는 "똑같이 나누는 수"예요.`] },
+    { answer: q, hints: divideHints(a, b) },
+  ];
+  return {
+    type: 'story', a, b, steps, guide: '식을 세우고 답을 구하세요',
+    view(i, input) {
+      const bx = boxer(steps, i, input);
+      return `<p class="qtext">${text}</p>
+        <p class="story-eq">식: ${a} ÷ ${bx(0)} = ${bx(1, 'wide')} <small>${unit}</small></p>`;
+    },
+  };
+}
+
+// 한 번의 사육 업무: 문제집 순서대로 쉬운 유형에서 응용까지 한 문제씩
+const ORDER = [makeSplit, makeLine, makeVertical, makePuzzle, makeStory];
+
+export function makeRound(count) {
   const seen = new Set(), out = [];
-  let guard = 0;
-  while (out.length < count && guard++ < 200) {
-    const b = rnd(...L.b), q = rnd(...L.q), type = pick(L.types);
-    const key = `${type}-${b}-${q}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(build(type, b * q, b, q));
+  while (out.length < count) {
+    const make = ORDER[out.length % ORDER.length];
+    let p, guard = 0;
+    do { p = make(); } while (seen.has(`${p.a}/${p.b}`) && guard++ < 50);
+    seen.add(`${p.a}/${p.b}`);
+    out.push(p);
   }
   return out;
 }
