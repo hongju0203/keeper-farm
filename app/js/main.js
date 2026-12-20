@@ -2,7 +2,7 @@ import { state, subscribe, commit, tick, startFarm, feed, wash, pet, resetAll } 
 import { ROUND_SIZE, DAILY_ROUNDS, rankOf, stageOf, HAPPY_LINES } from './data.js';
 import { hedgehogSVG } from './hedgehog.js';
 import { makeRound } from './math.js';
-import { initSync, getConfig, setConfig, getStatus, onStatus, pull } from './sync.js';
+import { initSync, getConfig, setConfig, getStatus, onStatus, isBuiltIn, join } from './sync.js';
 
 const app = document.getElementById('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -60,6 +60,19 @@ function viewOnboard() {
     <label>사육사 이름<input id="keeperName" maxlength="8" placeholder="내 이름" autocomplete="off"></label>
     <label>고슴도치 이름<input id="animalName" maxlength="8" placeholder="예: 밤톨이" autocomplete="off"></label>
     <button class="btn primary big" data-act="start">농장 시작하기</button>
+    ${isBuiltIn() ? '<button class="link" data-act="joinView">다른 기기에 농장이 있어요</button>' : ''}
+  </main>`;
+}
+
+function viewJoin() {
+  return `
+  <main class="onboard card">
+    <div class="onboard-hog">${hedgehogSVG({ mood: 'love', stage: 0 })}</div>
+    <h2>농장 불러오기</h2>
+    <p class="sub">다른 기기에서 정한 가족 코드를 적어 주세요.</p>
+    <label>가족 코드<input id="joinCode" autocomplete="off" autocapitalize="off"></label>
+    <button class="btn primary big" data-act="joinGo">불러오기</button>
+    <button class="link" data-act="farm">처음부터 시작할래요</button>
   </main>`;
 }
 
@@ -187,8 +200,8 @@ function viewSettings() {
     <h2>부모님 설정</h2>
     <h3>기기 연동</h3>
     <p class="sub">태블릿과 휴대폰에 같은 값을 넣으면 같은 농장이 열립니다. 상태: <b>${{ off: '꺼짐', ok: '연결됨', syncing: '동기화 중', error: '연결 실패' }[getStatus()]}</b></p>
-    <label>프로젝트 주소<input id="syncUrl" value="${esc(cfg.url || '')}" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
-    <label>공개 키 (anon key)<input id="syncKey" value="${esc(cfg.key || '')}" autocomplete="off"></label>
+    ${isBuiltIn() ? '' : `<label>프로젝트 주소<input id="syncUrl" value="${esc(cfg.url || '')}" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
+    <label>공개 키<input id="syncKey" value="${esc(cfg.key || '')}" autocomplete="off"></label>`}
     <label>가족 코드 (8자 이상)<input id="syncCode" value="${esc(cfg.code || '')}" autocomplete="off"></label>
     <button class="btn primary" data-act="saveSync">저장하고 연결</button>
     <h3>초기화</h3>
@@ -198,7 +211,7 @@ function viewSettings() {
 
 function render() {
   let html;
-  if (!state.keeper) html = viewOnboard();
+  if (!state.keeper) html = view === 'join' ? viewJoin() : viewOnboard();
   else if (view === 'subjects') html = viewSubjects();
   else if (view === 'study' && round) html = viewStudy();
   else if (view === 'result' && round) html = viewResult();
@@ -270,6 +283,13 @@ const actions = {
     go('farm');
   },
   farm() { round = null; go('farm'); },
+  joinView() { go('join'); },
+  joinGo() {
+    const code = document.getElementById('joinCode').value.trim();
+    if (code.length < 8) return showToast('가족 코드는 8자 이상이에요');
+    join(code).then(() => location.reload())
+      .catch(e => showToast(e.message === 'empty' ? '이 코드로 저장된 농장이 없어요' : '연결하지 못했어요. 인터넷을 확인해 주세요'));
+  },
   subjects() { go('subjects'); },
   settings() { go('settings'); },
   math() { startRound(); },
@@ -301,9 +321,19 @@ const actions = {
     render();
   },
   saveSync() {
+    const code = document.getElementById('syncCode').value.trim();
+    if (isBuiltIn()) {
+      if (!code) { setConfig(null); location.reload(); return; }
+      if (code.length < 8) return showToast('가족 코드는 8자 이상으로 정해 주세요');
+      if ((getConfig() || {}).code === code) return showToast('이미 이 코드로 연결되어 있어요');
+      join(code).then(r => {
+        showToast(r === 'loaded' ? '이 코드에 저장된 농장을 불러왔어요' : '저장했어요! 다른 기기에 같은 코드를 넣으면 열려요');
+        setTimeout(() => location.reload(), 2000);
+      }).catch(() => showToast('연결하지 못했어요. 인터넷을 확인해 주세요'));
+      return;
+    }
     const url = document.getElementById('syncUrl').value.trim();
     const key = document.getElementById('syncKey').value.trim();
-    const code = document.getElementById('syncCode').value.trim();
     if (!url && !key && !code) { setConfig(null); location.reload(); return; }
     if (!/^https:\/\//.test(url) || !key || code.length < 8) return showToast('주소, 키, 8자 이상 가족 코드를 확인해 주세요');
     setConfig({ url, key, code });
