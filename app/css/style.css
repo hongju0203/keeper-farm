@@ -462,3 +462,10 @@ label input:focus { border-color: var(--mint-d); }
 .row label input { width: 100%; }
 .note .link { display: inline; padding: 0; }
 .settings.parent { width: min(94vw, 640px); }
+
+/* v0.10 같이 뛰어놀기: 기분 좋은 동물은 frolic.js 가 직접 움직인다 */
+@media (prefers-reduced-motion: no-preference) {
+  .other.play { animation: none; will-change: translate; }
+  .other.play .hog { animation-duration: .45s; }
+}
+.hog-wrap { z-index: 2; }

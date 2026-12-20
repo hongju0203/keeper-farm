@@ -5,6 +5,7 @@ import { makeRound, explainSteps, keyOf, remake } from './math.js';
 import { makeEnglishRound, makeQuestion } from './english.js';
 import { speak } from './speak.js';
 import { GAMES, startGame } from './play.js';
+import { startFrolic } from './frolic.js';
 import { sfx, toggle as toggleSound, isOn as soundOn, toggleMusic, isMusicOn, setMusicScene } from './sfx.js';
 import { burst, floatUp, rise, fly, confetti, center } from './fx.js';
 import { initSync, getConfig, setConfig, getStatus, onStatus, isBuiltIn, join } from './sync.js';
@@ -142,7 +143,7 @@ function sceneHTML(edit = false) {
   const decor = Object.entries(state.decor.placed).filter(([id]) => DECOR[id]).map(([id, p]) =>
     `<img class="decor-item" data-id="${id}" src="img/decor/${id}.webp" style="left:${p.x}%;top:${p.y}%;width:${DECOR[id].w}%" alt="" draggable="false">`).join('');
   const others = state.animals.filter(o => o.id !== a.id).slice(0, 5).map((o, i) => `
-    <button class="other o${i}" data-act="select" data-id="${o.id}" aria-label="${esc(o.name)}">
+    <button class="other o${i} ${['happy', 'love', 'eating'].includes(moodOf(o)) ? 'play' : ''}" data-act="select" data-id="${o.id}" aria-label="${esc(o.name)}">
       ${animalImg({ type: o.type, mood: moodOf(o), stage: stageOf(o.growth).index })}<small>${esc(o.name)}</small>
     </button>`).join('');
   return `
@@ -322,8 +323,9 @@ function viewResult() {
     <h2>업무 끝! 수고했어요 👏</h2>
     ${round.practice
       ? `<p class="sub">오늘 업무는 이미 다 했어요. 연습도 멋져요!</p>`
-      : `<div class="rewards"><span>🍎 +${e.food}</span><span>🫧 +${e.soap}</span><span>🪙 +${e.coins}</span><span>🎟️ +1</span></div>
-         <p class="sub">놀이 티켓을 받았어요! ${esc(a.name)}${iga(a.name).slice(a.name.length) === '이' ? '이' : ''}랑 놀이터에 가 볼까요?</p>`}
+      : `<div class="rewards"><span>🍎 +${e.food}</span>${e.soap ? `<span>🫧 +${e.soap}</span>` : ''}<span>🪙 +${e.coins}</span>${e.ticket ? `<span>🎟️ +${e.ticket}</span>` : ''}</div>
+         <p class="sub">${e.ticket ? `놀이 티켓을 받았어요! ${esc(a.name)}${iga(a.name).slice(a.name.length) === '이' ? '이' : ''}랑 놀이터에 가 볼까요?`
+           : `영어 업무를 ${round.left}번 더 하면 🫧 비누와 🎟️ 놀이 티켓을 받아요!`}</p>`}
     ${reviewCount() ? `<p class="tag">🔁 다시 풀어 볼 문제 ${reviewCount()}개 · 다음 업무에 먼저 나와요</p>` : ''}
     <button class="btn primary big" data-act="farm">농장으로 가기</button>
     <button class="btn" data-act="${round.subject}">한 번 더 하기</button>
@@ -411,11 +413,18 @@ function viewGuide() {
     <p class="sub">사육 업무(문제 풀기)를 하면 동물을 돌볼 물건을 받아요.</p>
 
     <section class="card how">
-      <h3>📋 문제를 풀면</h3>
+      <h3>🔢 수학 문제를 풀면</h3>
       <table class="pay">
         <tr><td>한 번에 맞히면</td><td>🍎 1</td><td>🪙 3</td><td>⭐ 5</td></tr>
         <tr><td>틀렸다가 다시 맞히면</td><td>🍎 1</td><td>🪙 1</td><td>⭐ 3</td></tr>
         <tr><td>업무 한 번(${ROUND_SIZE}문제)을 끝내면</td><td>🫧 1</td><td>🪙 5</td><td>🎟️ 1</td></tr>
+      </table>
+      <h3>🔤 영어 단어를 맞히면</h3>
+      <table class="pay">
+        <tr><td>한 번에 맞히면</td><td></td><td>🪙 1</td><td>⭐ 2</td></tr>
+        <tr><td>틀렸다가 다시 맞히면</td><td></td><td></td><td>⭐ 1</td></tr>
+        <tr><td>업무 한 번을 끝내면</td><td>🍎 2</td><td>🪙 2</td><td></td></tr>
+        <tr><td>업무를 3번 끝낼 때마다</td><td>🫧 1</td><td></td><td>🎟️ 1</td></tr>
       </table>
       <p class="note">🙋 <b>칭찬 코인</b>: 다른 문제집 풀기 같은 일을 하고 "했어요!"를 누르면, 부모님이 확인하고 코인을 더 주세요. <button class="link" data-act="bonusView">칭찬 코인 보러 가기</button></p>
       <p class="note">💡 틀려도 괜찮아요! 힌트나 🧱 원리 보기를 써도 보상이 줄지 않아요.<br>
@@ -553,7 +562,7 @@ function viewPlay() {
   <main class="shop">
     <button class="back" data-act="farm">← 농장으로</button>
     <h2>🎾 놀이터</h2>
-    <p class="sub">${esc(a.name)}${wa(a.name)} 놀아 줘요. 놀이 티켓은 사육 업무를 한 번 끝낼 때마다 1장씩 받아요. <b>지금 🎟️ ${tickets()}장</b></p>
+    <p class="sub">${esc(a.name)}${wa(a.name)} 놀아 줘요. 놀이 티켓은 수학 업무 1번, 영어 업무 3번마다 1장씩 받아요. <b>지금 🎟️ ${tickets()}장</b></p>
     <div class="shop-grid play-grid">${cards}</div>
   </main>`;
 }
@@ -657,7 +666,7 @@ function newRound(subject, problems) {
     idx: 0, step: 0, input: '', hintLevel: 0, wrongs: 0, feedback: null, locked: false,
     tried: [], picked: [], retries: 0, cleared: false,
     practice: false, // 예전의 하루 한도(연습 모드)는 없앴다
-    earned: { food: 0, soap: 0, coins: 0 },
+    earned: { food: 0, soap: 0, coins: 0, ticket: 0 },
   };
 }
 
@@ -703,17 +712,19 @@ function award(anchor) {
   state.stats.solved++;
   state.daily.solved++;
   if (first) state.stats.firstTry++;
-  if (!round.practice) {
-    const coins = first ? 3 : 1;
-    state.items.food++; state.coins += coins; state.xp += first ? 5 : 3;
-    round.earned.food++; round.earned.coins += coins;
-  }
+  // 영어는 수학의 1/3쯤만 준다: 문제마다 코인 1(한 번에 맞혔을 때)과 별 조금, 먹이는 업무 끝에.
+  const eng = round.subject === 'eng';
+  const coins = eng ? (first ? 1 : 0) : (first ? 3 : 1);
+  if (!eng) { state.items.food++; round.earned.food++; }
+  state.coins += coins; state.xp += eng ? (first ? 2 : 1) : (first ? 5 : 3);
+  round.earned.coins += coins;
   commit();
   render();
   sfx.correct();
   const at = center(anchor);
   burst(at, ['⭐', '✨', '🌟'], 12, 120);
-  if (!round.practice) { sfx.coin(); rise({ x: at.x, y: at.y - 30 }, `🍎+1  🪙+${first ? 3 : 1}`); }
+  if (coins) sfx.coin();
+  rise({ x: at.x, y: at.y - 30 }, eng ? (coins ? '🪙+1' : '⭐+1') : `🍎+1  🪙+${coins}`);
 }
 
 function submit() {
@@ -765,11 +776,19 @@ function nextProblem() {
     if (round.subject === 'eng') speak(round.problems[round.idx].word.def);
     return;
   }
-  if (!round.practice) {
-    state.items.soap++; state.coins += 5; state.daily.rounds++; state.items.ticket = tickets() + 1;
-    round.earned.soap++; round.earned.coins += 5;
-    commit();
+  state.daily.rounds++;
+  if (round.subject === 'eng') {
+    // 영어: 먹이 2, 코인 2. 비누와 놀이 티켓은 영어 업무 3번마다 하나씩.
+    const n = state.stats.engRounds = (state.stats.engRounds || 0) + 1;
+    state.items.food += 2; state.coins += 2;
+    round.earned.food += 2; round.earned.coins += 2;
+    if (n % 3 === 0) { state.items.soap++; state.items.ticket = tickets() + 1; round.earned.soap++; round.earned.ticket++; }
+    else round.left = 3 - n % 3;
+  } else {
+    state.items.soap++; state.coins += 5; state.items.ticket = tickets() + 1;
+    round.earned.soap++; round.earned.coins += 5; round.earned.ticket++;
   }
+  commit();
   go('result');
   sfx.fanfare();
   confetti(90);
@@ -872,7 +891,7 @@ const actions = {
   },
   playView() { round = null; go('play'); },
   playGo(el) {
-    if (tickets() <= 0) { sfx.no(); return showToast('놀이 티켓이 없어요. 사육 업무를 한 번 끝내면 1장 받아요!'); }
+    if (tickets() <= 0) { sfx.no(); return showToast('놀이 티켓이 없어요. 수학 업무 1번이나 영어 업무 3번을 끝내면 받아요!'); }
     state.items.ticket = tickets() - 1;
     commit();
     clearTimeout(showToast.t); toast = null;
@@ -906,7 +925,7 @@ const actions = {
   },
   wash() {
     const a = animal(), before = stageOf(a.growth).index;
-    if (state.items.soap <= 0) { sfx.no(); return showToast('비누가 없어요. 업무 5문제를 끝내면 받아요!'); }
+    if (state.items.soap <= 0) { sfx.no(); return showToast('비누가 없어요. 수학 업무 1번이나 영어 업무 3번을 끝내면 받아요!'); }
     if (!wash(a)) { sfx.no(); return showToast('이미 반짝반짝 깨끗해요 ✨'); }
     setFlash('love');
     showToast('뽀득뽀득 깨끗해졌어요 ✨');
@@ -1088,6 +1107,7 @@ subscribe(({ remote }) => { if (remote && !busy()) { render(); checkGifts(); } }
 onStatus(() => { if (view === 'farm' || view === 'settings') render(); });
 
 tick();
+startFrolic();
 setInterval(() => { tick(); if (view === 'farm') render(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tick(); if (view === 'farm') render(); } });
 
