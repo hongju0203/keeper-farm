@@ -2,6 +2,8 @@ import { state, subscribe, commit, tick, startFarm, feed, wash, pet, resetAll } 
 import { ROUND_SIZE, DAILY_ROUNDS, rankOf, stageOf, HAPPY_LINES } from './data.js';
 import { hedgehogSVG } from './hedgehog.js';
 import { makeRound } from './math.js';
+import { sfx, toggle as toggleSound, isOn as soundOn } from './sfx.js';
+import { burst, floatUp, rise, fly, confetti, center } from './fx.js';
 import { initSync, getConfig, setConfig, getStatus, onStatus, isBuiltIn, join } from './sync.js';
 
 const app = document.getElementById('app');
@@ -89,6 +91,7 @@ function topbar() {
     <div class="wallet">
       <span>🪙 ${state.coins}</span><span>🍎 ${state.items.food}</span><span>🫧 ${state.items.soap}</span>
       <span class="sync">${sync}</span>
+      <button class="icon-btn" data-act="sound" aria-label="소리">${soundOn() ? '🔊' : '🔇'}</button>
       <button class="icon-btn" data-act="settings" aria-label="설정">⚙️</button>
     </div>
   </header>`;
@@ -101,7 +104,12 @@ function viewFarm() {
   ${topbar()}
   <main class="farm">
     <section class="scene">
-      <div class="sun"></div><div class="cloud c1"></div><div class="cloud c2"></div>
+      <div class="sun"></div>
+      <div class="cloud c1" style="animation-delay:-${(Date.now() / 1000) % 40}s"></div>
+      <div class="cloud c2" style="animation-delay:-${(Date.now() / 1000 + 25) % 60}s"></div>
+      <span class="butterfly b1" style="animation-delay:-${(Date.now() / 1000) % 14}s">🦋</span>
+      <span class="butterfly b2" style="animation-delay:-${(Date.now() / 1000 + 5) % 19}s">🦋</span>
+      <span class="flower f1">🌼</span><span class="flower f2">🌷</span><span class="flower f3">🌼</span><span class="flower f4">🌸</span>
       <div class="hill"></div>
       <div class="fence"></div>
       <div class="bubble">${lineOf(a, mood)}</div>
@@ -161,7 +169,7 @@ function viewStudy() {
     <header class="study-top">
       <button class="back" data-act="quit">← 그만하기</button>
       <div class="dots">${dots}</div>
-      <span class="practice">${round.practice ? '연습' : ''}</span>
+      <span class="buddy ${round.feedback || ''}">${round.practice ? '<small>연습</small>' : ''}${hedgehogSVG({ mood: round.feedback === 'right' ? 'love' : round.feedback === 'wrong' ? 'hungry' : 'happy', stage: 2 })}</span>
     </header>
     <section class="question card ${round.feedback || ''}">
       <p class="${p.isFormula ? 'formula' : 'qtext'}">${p.text}</p>
@@ -248,13 +256,19 @@ function submit() {
       round.earned.food++; round.earned.coins += coins;
     }
     commit();
-    setTimeout(nextProblem, 1100);
+    render();
+    sfx.correct();
+    const at = center('.display');
+    burst(at, ['⭐', '✨', '🌟'], 12, 120);
+    if (!round.practice) { sfx.coin(); rise({ x: at.x, y: at.y - 30 }, `🍎+1  🪙+${first ? 3 : 1}`); }
+    setTimeout(nextProblem, 1300);
   } else {
     round.wrongs++;
     round.hintLevel = Math.min(p.hints.length, round.hintLevel + 1);
     round.feedback = 'wrong';
     round.input = '';
     render();
+    sfx.wrong();
   }
 }
 
@@ -270,7 +284,22 @@ function nextProblem() {
     commit();
   }
   go('result');
+  sfx.fanfare();
+  confetti(90);
 }
+
+// 자라서 단계가 바뀌면 크게 축하한다.
+function growCheck(a, before) {
+  const now = stageOf(a.growth);
+  if (now.index <= before) return;
+  setTimeout(() => {
+    showToast(`🎉 ${esc(a.name)}가 ${now.name} 고슴도치가 됐어요!`);
+    sfx.fanfare(); confetti(110);
+    burst(center('.hog-wrap'), ['🌟', '🎉', '✨', '💛'], 16, 170);
+  }, 900);
+}
+
+const QUIET = new Set(['feed', 'wash', 'pet', 'key', 'sound']); // 자기 소리가 따로 있는 버튼
 
 // ───────── 버튼 동작 ─────────
 
@@ -296,24 +325,38 @@ const actions = {
   quit() { round = null; go('farm'); },
   feed() {
     const a = animal(), before = stageOf(a.growth).index;
-    if (state.items.food <= 0) return showToast('먹이가 없어요. 사육 업무를 하면 받을 수 있어요!');
-    if (!feed(a)) return showToast('배가 불러요! 조금 이따 주세요');
-    setFlash('eating');
-    if (stageOf(a.growth).index > before) showToast(`🎉 ${esc(a.name)}가 ${stageOf(a.growth).name} 고슴도치가 됐어요!`);
-    else render();
+    if (state.items.food <= 0) { sfx.no(); return showToast('먹이가 없어요. 사육 업무를 하면 받을 수 있어요!'); }
+    const from = center('[data-act="feed"]');
+    if (!feed(a)) { sfx.no(); return showToast('배가 불러요! 조금 이따 주세요'); }
+    render();
+    fly(from, center('.hog-wrap'), '🍎').then(() => {
+      setFlash('eating'); render();
+      sfx.munch();
+      burst(center('.hog-wrap'), ['🍎', '✨', '💛'], 8, 90);
+      growCheck(a, before);
+    });
   },
   wash() {
     const a = animal(), before = stageOf(a.growth).index;
-    if (state.items.soap <= 0) return showToast('비누가 없어요. 업무 5문제를 끝내면 받아요!');
-    if (!wash(a)) return showToast('이미 반짝반짝 깨끗해요 ✨');
+    if (state.items.soap <= 0) { sfx.no(); return showToast('비누가 없어요. 업무 5문제를 끝내면 받아요!'); }
+    if (!wash(a)) { sfx.no(); return showToast('이미 반짝반짝 깨끗해요 ✨'); }
     setFlash('love');
-    if (stageOf(a.growth).index > before) showToast(`🎉 ${esc(a.name)}가 ${stageOf(a.growth).name} 고슴도치가 됐어요!`);
-    else showToast('뽀득뽀득 깨끗해졌어요 ✨');
+    showToast('뽀득뽀득 깨끗해졌어요 ✨');
+    sfx.bubbles();
+    floatUp(center('.hog-wrap'), ['🫧', '🫧', '✨'], 14, 200);
+    growCheck(a, before);
   },
-  pet() { pet(animal()); setFlash('love', 1200); render(); },
+  pet() {
+    pet(animal()); setFlash('love', 1200); render();
+    sfx.squeak();
+    const c = center('.hog-wrap');
+    floatUp({ x: c.x, y: c.y - 40 }, ['💛', '💗', '🧡'], 5, 120);
+  },
+  sound() { toggleSound(); render(); },
   key(el) {
     if (round.locked) return;
     const k = el.dataset.k;
+    if (k !== 'ok') sfx.key();
     if (k === 'ok') return submit();
     if (round.feedback === 'wrong') round.feedback = null;
     if (k === 'del') round.input = round.input.slice(0, -1);
@@ -346,7 +389,9 @@ const actions = {
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
-  if (el && actions[el.dataset.act]) actions[el.dataset.act](el);
+  if (!el || !actions[el.dataset.act]) return;
+  if (!QUIET.has(el.dataset.act)) sfx.tap();
+  actions[el.dataset.act](el);
 });
 
 // 다른 기기에서 받아온 값이 들어오면 화면을 다시 그린다(문제 푸는 중에는 건드리지 않는다).
