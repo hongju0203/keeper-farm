@@ -41,27 +41,33 @@ const clash = (a, b) => SIMILAR.some(g => g.includes(a) && g.includes(b));
 const shuffle = arr => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 // 덜 익힌 단어, 시험 범위 단어가 더 자주 뽑힌다.
-function pickWords(count, progress) {
-  const pool = WORDS.map(word => ({ word, weight: SET_WEIGHT[word.set] / (1 + (progress[word.w] || 0)) }));
+function pickWords(count, progress, review) {
+  // 틀렸던 단어를 먼저(한 번에 3개까지), 나머지는 가중치에 따라 뽑는다.
+  const due = shuffle(WORDS.filter(w => review[w.w] > 0)).slice(0, 3);
+  const pool = WORDS.filter(w => !due.includes(w)).map(word => ({ word, weight: SET_WEIGHT[word.set] / (1 + (progress[word.w] || 0)) }));
   const out = [];
+  count -= due.length;
   while (out.length < count && pool.length) {
     let r = Math.random() * pool.reduce((s, p) => s + p.weight, 0);
     const i = pool.findIndex(p => (r -= p.weight) <= 0);
     out.push(pool.splice(i < 0 ? 0 : i, 1)[0].word);
   }
-  return out;
+  return shuffle([...due, ...out]);
 }
 
-export function makeEnglishRound(count, progress = {}) {
-  return pickWords(count, progress).map((word, i) => {
-    if (i < 3) { // 앞의 세 문제는 보기에서 고르기
-      const others = shuffle(WORDS.filter(o => o.w !== word.w && !clash(o.w, word.w))).slice(0, 3);
-      return { kind: 'choice', word, options: shuffle([word, ...others]).map(o => o.w) };
-    }
-    // 뒤의 두 문제는 글자를 눌러 철자 맞추기
-    const letters = word.w.replace(/ /g, '').split('');
-    let tiles = shuffle(letters);
-    if (letters.length > 1 && tiles.join('') === letters.join('')) tiles = [...tiles.slice(1), tiles[0]];
-    return { kind: 'spell', word, letters, tiles };
-  });
+export function makeQuestion(word, kind) {
+  if (kind === 'choice') {
+    const others = shuffle(WORDS.filter(o => o.w !== word.w && !clash(o.w, word.w))).slice(0, 3);
+    return { kind, word, options: shuffle([word, ...others]).map(o => o.w) };
+  }
+  const letters = word.w.replace(/ /g, '').split('');
+  let tiles = shuffle(letters);
+  if (letters.length > 1 && tiles.join('') === letters.join('')) tiles = [...tiles.slice(1), tiles[0]];
+  return { kind: 'spell', word, letters, tiles };
+}
+
+// 앞의 세 문제는 보기에서 고르기, 뒤의 두 문제는 글자를 눌러 철자 맞추기
+export function makeEnglishRound(count, progress = {}, review = {}) {
+  return pickWords(count, progress, review).map((word, i) =>
+    ({ ...makeQuestion(word, i < 3 ? 'choice' : 'spell'), review: review[word.w] > 0 }));
 }

@@ -52,8 +52,8 @@ function boxer(steps, i, input) {
 }
 
 // ① 가르기
-function makeSplit() {
-  const { a, b, q } = pickDiv({ noRound: true });
+function makeSplit(f) {
+  const { a, b, q } = f || pickDiv({ noRound: true });
   const { T, R, qT, qR } = parts(a, b);
   const steps = [
     { answer: qT, hints: [`${T / 10} ÷ ${b} 를 먼저 구하고 뒤에 0을 붙여요.`, `${b} × □ = ${T / 10} 를 찾고, 그 수 뒤에 0을 붙여요.`] },
@@ -75,8 +75,8 @@ function makeSplit() {
 }
 
 // ② 가로셈
-function makeLine() {
-  const { a, b, q } = pickDiv();
+function makeLine(f) {
+  const { a, b, q } = f || pickDiv();
   const steps = [{ answer: q, hints: divideHints(a, b) }];
   return {
     type: 'line', a, b, steps, guide: '나눗셈을 하세요',
@@ -85,8 +85,8 @@ function makeLine() {
 }
 
 // ③ 세로셈
-function makeVertical() {
-  const { a, b, q } = pickDiv({ noRound: true });
+function makeVertical(f) {
+  const { a, b, q } = f || pickDiv({ noRound: true });
   const a1 = Math.floor(a / 10), a2 = a % 10, qt = Math.floor(q / 10), qo = q % 10;
   const p1 = b * qt, r1 = a1 - p1, r = r1 * 10 + a2;
   const steps = [
@@ -113,12 +113,12 @@ function makeVertical() {
 }
 
 // ④ ㄱ자 퍼즐: 같은 수를 오른쪽과 아래쪽으로 각각 나눈다
-function makePuzzle() {
+function makePuzzle(f) {
   for (;;) {
-    const a = rnd(24, 96);
+    const a = f ? f.a : rnd(24, 96);
     const ds = [2, 3, 4, 5, 6, 7, 8].filter(d => a % d === 0 && a / d >= 11);
     if (ds.length < 2) continue;
-    const b1 = pick(ds), b2 = pick(ds.filter(d => d !== b1));
+    const b1 = f && ds.includes(f.b) ? f.b : pick(ds), b2 = pick(ds.filter(d => d !== b1));
     const steps = [
       { answer: a / b1, hints: divideHints(a, b1) },
       { answer: a / b2, hints: divideHints(a, b2) },
@@ -148,8 +148,8 @@ const STORIES = [
   (a, b) => [`농장 울타리 ${a}칸을 하루에 ${b}칸씩 칠하려고 해요. 며칠이 걸릴까요?`, '일'],
 ];
 
-function makeStory() {
-  const { a, b, q } = pickDiv();
+function makeStory(f) {
+  const { a, b, q } = f || pickDiv();
   const [text, unit] = pick(STORIES)(a, b);
   const steps = [
     { answer: b, hints: [`전체 ${jo(a, '을')} 몇씩 나누는지 문제에서 찾아봐요.`, `${a} ÷ □ 에서 □ 는 "똑같이 나누는 수"예요.`] },
@@ -168,12 +168,27 @@ function makeStory() {
 // 한 번의 사육 업무: 문제집 순서대로 쉬운 유형에서 응용까지 한 문제씩
 const ORDER = [makeSplit, makeLine, makeVertical, makePuzzle, makeStory];
 
-export function makeRound(count) {
+const TYPES = ['split', 'line', 'vertical', 'puzzle', 'story'];
+export const keyOf = p => `${p.type}|${p.a}|${p.b}`;
+
+// 틀렸던 문제를 똑같이 다시 만든다. key: "유형|나누어지는 수|나누는 수"
+export function remake(key) {
+  const [type, a, b] = key.split('|'), i = TYPES.indexOf(type);
+  const A = Number(a), B = Number(b);
+  if (i < 0 || !(B >= 2 && B <= 9) || A % B || A / B < 11 || A > 99) return null;
+  return ORDER[i]({ a: A, b: B, q: A / B });
+}
+
+// review: { "유형|a|b": 남은 복습 횟수 }. 틀렸던 문제가 있으면 그 유형 자리에 먼저 낸다.
+export function makeRound(count, review = {}) {
   const seen = new Set(), out = [];
+  const due = Object.keys(review).filter(k => review[k] > 0);
   while (out.length < count) {
-    const make = ORDER[out.length % ORDER.length];
-    let p, guard = 0;
-    do { p = make(); } while (seen.has(`${p.a}/${p.b}`) && guard++ < 50);
+    const type = TYPES[out.length % TYPES.length], make = ORDER[out.length % ORDER.length];
+    const mine = due.filter(k => k.startsWith(`${type}|`));
+    let p = mine.length ? remake(pick(mine)) : null, guard = 0;
+    if (p && !seen.has(`${p.a}/${p.b}`)) p.review = true;
+    else do { p = make(); } while (seen.has(`${p.a}/${p.b}`) && guard++ < 50);
     seen.add(`${p.a}/${p.b}`);
     out.push(p);
   }

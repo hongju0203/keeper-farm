@@ -17,6 +17,7 @@ function fresh() {
     active: 'a1',            // 지금 돌보는 동물
     decor: { owned: [], placed: {} },  // placed: { 물건: {x, y} } (농장 그림 안의 위치 %)
     words: {},               // 영어 단어별로 맞힌 횟수
+    review: { eng: {}, math: {} }, // 틀린 문제: 앞으로 한 번에 맞혀야 하는 횟수
     updatedAt: 0,
   };
 }

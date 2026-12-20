@@ -1,6 +1,6 @@
 // 게임 규칙 숫자 모음. 여기만 고치면 난이도·보상이 바뀐다.
 
-export const APP_VERSION = '0.6 (독수리·소리·움직임)';  // 올릴 때마다 바꿔서 기기에 새 버전이 떴는지 확인한다
+export const APP_VERSION = '0.7 (복습·보상 안내)';  // 올릴 때마다 바꿔서 기기에 새 버전이 떴는지 확인한다
 
 export const ROUND_SIZE = 5;        // 한 번의 사육 업무 = 문제 5개
 export const DAILY_ROUNDS = 4;      // 하루에 보상을 받는 업무 횟수. 넘으면 연습만 가능.

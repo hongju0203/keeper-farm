@@ -399,3 +399,22 @@ label input:focus { border-color: var(--mint-d); }
 
 .icon-btn.off { opacity: .35; }
 .o4 { left: 40%; bottom: 44%; width: 13%; animation-duration: 16s; animation-delay: -9s; }
+
+/* v0.7 복습 표시, 보상 안내 */
+.tag { align-self: center; background: #ffe9c2; color: #a05a12; border-radius: 99px; padding: 5px 14px; font-size: .95rem; text-align: center; }
+.cleared { color: #2e9a63; font-size: 1.05rem; animation: slide-in .35s ease-out; }
+.purse { display: inline-flex; gap: 10px; align-items: center; font: inherit; color: inherit; background: #fff6d6; border-radius: 99px; padding: 4px 12px; }
+.purse:active { transform: scale(.95); }
+.guide-page { max-width: 720px; width: 100%; margin: 0 auto; }
+.how { display: flex; flex-direction: column; gap: 10px; }
+.how h3 { font-size: 1.2rem; }
+.pay { width: 100%; border-collapse: separate; border-spacing: 0 6px; font-size: 1.05rem; }
+.pay td { background: #fff6d6; padding: 10px 8px; white-space: nowrap; }
+.pay td:first-child { border-radius: 12px 0 0 12px; white-space: normal; word-break: keep-all; padding-left: 12px; }
+.pay td:last-child { border-radius: 0 12px 12px 0; }
+.note { font-size: .95rem; line-height: 1.6; word-break: keep-all; background: #f1fbf5; border-radius: 12px; padding: 10px 12px; }
+.uses { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.uses li { display: grid; grid-template-columns: 6.2em 1fr; gap: 8px; align-items: center; background: #f7f3ea; border-radius: 12px; padding: 9px 12px; font-size: .98rem; line-height: 1.45; word-break: keep-all; }
+.uses b { font-weight: 400; font-size: 1.05rem; }
+.ranks li { grid-template-columns: 8em 1fr; }
+.ranks li.me { background: #dff5e8; outline: 2px solid var(--mint-d); }

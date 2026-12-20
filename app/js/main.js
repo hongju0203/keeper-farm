@@ -1,8 +1,8 @@
 import { state, subscribe, commit, tick, startFarm, feed, wash, pet, resetAll, adopt, selectAnimal, buyDecor, placeDecor, storeDecor } from './store.js';
 import { APP_VERSION, ROUND_SIZE, DAILY_ROUNDS, RANKS, ANIMALS, DECOR, rankOf, stageOf, HAPPY_LINES } from './data.js';
 import { animalImg } from './animal.js';
-import { makeRound, explainSteps } from './math.js';
-import { makeEnglishRound } from './english.js';
+import { makeRound, explainSteps, keyOf, remake } from './math.js';
+import { makeEnglishRound, makeQuestion } from './english.js';
 import { speak } from './speak.js';
 import { sfx, toggle as toggleSound, isOn as soundOn, toggleMusic, isMusicOn, setMusicScene } from './sfx.js';
 import { burst, floatUp, rise, fly, confetti, center } from './fx.js';
@@ -108,7 +108,7 @@ function topbar() {
         <div class="meter xp"><i style="width:${r.pct}%"></i></div></div>
     </div>
     <div class="wallet">
-      <span>🪙 ${state.coins}</span><span>🍎 ${state.items.food}</span><span>🫧 ${state.items.soap}</span>
+      <button class="purse" data-act="guideView" aria-label="보상 안내"><span>🪙 ${state.coins}</span><span>🍎 ${state.items.food}</span><span>🫧 ${state.items.soap}</span></button>
       <span class="sync">${sync}</span>
       <button class="icon-btn ${soundOn() && isMusicOn() ? '' : 'off'}" data-act="music" aria-label="배경 음악">🎵</button>
       <button class="icon-btn" data-act="sound" aria-label="소리">${soundOn() ? '🔊' : '🔇'}</button>
@@ -177,6 +177,7 @@ function viewFarm() {
       </div>
       <button class="btn primary big" data-act="subjects">📋 사육 업무 하러 가기
         <small>${left > 0 ? `오늘 남은 업무 ${left}번` : '오늘 업무 끝! 연습만 할 수 있어요'}</small></button>
+      <button class="link" data-act="guideView">❓ 코인과 먹이는 어떻게 받나요?</button>
       <nav class="places">
         <button class="btn place" data-act="adoptView">🏡<b>분양소</b></button>
         <button class="btn place" data-act="decorView">🪴<b>꾸미기</b></button>
@@ -193,6 +194,7 @@ function viewSubjects() {
   <main class="subjects">
     <button class="back" data-act="farm">← 농장으로</button>
     <h2>오늘은 어떤 업무를 할까요?</h2>
+    ${reviewCount() ? `<p class="tag">🔁 다시 풀어 볼 문제가 ${reviewCount()}개 있어요. 업무를 하면 먼저 나와요!</p>` : ''}
     <div class="subject-grid">
       <button class="card subject" data-act="math"><span>🍎</span><b>먹이 나누기</b><small>수학 · 나눗셈</small></button>
       <button class="card subject" data-act="eng"><span>🔤</span><b>동물 이름표 쓰기</b><small>영어 · 단어</small></button>
@@ -225,11 +227,11 @@ function viewStudy() {
   <main class="study">
     ${studyTop()}
     <section class="question card ${round.feedback || ''}">
-      <p class="guide">${p.guide}</p>
+      ${tagOf(p)}<p class="guide">${p.guide}</p>
       ${p.view(round.step, round.input)}
       ${hints}
       ${round.feedback === 'wrong' ? '<p class="again">괜찮아요, 다시 해 봐요!</p>' : ''}
-      ${round.feedback === 'right' ? '<p class="great">정답! 🎉</p>'
+      ${round.feedback === 'right' ? `<p class="great">정답! 🎉</p>${round.cleared ? '<p class="cleared">복습 완료! 이제 완전히 알았어요 🌟</p>' : ''}`
         : `<button class="explain-btn ${round.wrongs >= 2 ? 'pulse' : ''}" data-act="explain">🧱 원리 보기</button>`}
     </section>
     <section class="answer">
@@ -239,6 +241,8 @@ function viewStudy() {
     ${explain ? viewExplain() : ''}
   </main>`;
 }
+
+const tagOf = p => p.retry ? '<span class="tag">🔁 아까 틀린 문제, 한 번 더!</span>' : p.review ? '<span class="tag">🔁 복습 문제</span>' : '';
 
 function viewExplain() {
   const s = explain.steps[explain.i], last = explain.i === explain.steps.length - 1;
@@ -285,12 +289,12 @@ function viewEng() {
   <main class="study eng">
     ${studyTop()}
     <section class="question card ${round.feedback || ''}">
-      <p class="guide">${q.kind === 'choice' ? '뜻을 듣고 알맞은 단어를 골라요' : '뜻을 듣고 글자를 눌러 단어를 완성해요'}</p>
+      ${tagOf(q)}<p class="guide">${q.kind === 'choice' ? '뜻을 듣고 알맞은 단어를 골라요' : '뜻을 듣고 글자를 눌러 단어를 완성해요'}</p>
       <button class="say" data-act="say" aria-label="다시 듣기">🔊</button>
       <p class="def">${w.def}</p>
       ${hint}
       ${round.feedback === 'wrong' ? '<p class="again">괜찮아요, 다시 해 봐요!</p>' : ''}
-      ${done ? `<p class="great">정답! 🎉</p>
+      ${done ? `<p class="great">정답! 🎉</p>${round.cleared ? '<p class="cleared">복습 완료! 이제 완전히 알았어요 🌟</p>' : ''}
         <p class="reveal"><b>${w.w}</b> <small>${w.pos}</small><br>${w.ko}</p>
         <p class="ex">${w.ex}</p>` : ''}
     </section>
@@ -308,8 +312,10 @@ function viewResult() {
       ? `<p class="sub">오늘 업무는 이미 다 했어요. 연습도 멋져요!</p>`
       : `<div class="rewards"><span>🍎 +${e.food}</span><span>🫧 +${e.soap}</span><span>🪙 +${e.coins}</span></div>
          <p class="sub">${esc(a.name)}에게 먹이를 주러 가 볼까요?</p>`}
+    ${reviewCount() ? `<p class="tag">🔁 다시 풀어 볼 문제 ${reviewCount()}개 · 다음 업무에 먼저 나와요</p>` : ''}
     <button class="btn primary big" data-act="farm">농장으로 가기</button>
     <button class="btn" data-act="${round.subject}">한 번 더 하기</button>
+    <button class="link" data-act="guideView">❓ 보상은 어떻게 받나요?</button>
   </main>`;
 }
 
@@ -379,6 +385,51 @@ function viewBook() {
   </main>`;
 }
 
+function viewGuide() {
+  const r = rankOf(state.xp), left = Math.max(0, DAILY_ROUNDS - state.daily.rounds);
+  const ranks = RANKS.map((k, i) => {
+    const opens = Object.values(ANIMALS).filter(a => a.rank === i && a.price > 0).map(a => a.name).join(', ');
+    return `<li class="${k.name === r.name ? 'me' : ''}"><b>${k.badge} ${k.name}</b><span>별 ${k.xp}개부터${opens ? ` · ${opens} 분양 가능` : ''}${k.name === r.name ? ' · 지금 여기!' : ''}</span></li>`;
+  }).join('');
+  return `
+  ${topbar()}
+  <main class="shop guide-page">
+    <button class="back" data-act="farm">← 농장으로</button>
+    <h2>❓ 보상 받는 법</h2>
+    <p class="sub">사육 업무(문제 풀기)를 하면 동물을 돌볼 물건을 받아요.</p>
+
+    <section class="card how">
+      <h3>📋 문제를 풀면</h3>
+      <table class="pay">
+        <tr><td>한 번에 맞히면</td><td>🍎 1</td><td>🪙 3</td><td>⭐ 5</td></tr>
+        <tr><td>틀렸다가 다시 맞히면</td><td>🍎 1</td><td>🪙 1</td><td>⭐ 3</td></tr>
+        <tr><td>업무 한 번(${ROUND_SIZE}문제)을 끝내면</td><td>🫧 1</td><td>🪙 5</td><td></td></tr>
+      </table>
+      <p class="note">💡 틀려도 괜찮아요! 힌트나 🧱 원리 보기를 써도 보상이 줄지 않아요.<br>
+      🔁 틀린 문제는 그 업무 끝에 한 번 더 나오고, 다음 업무에서도 복습 문제로 나와요. 한 번에 ${REVIEW_TIMES}번 맞히면 복습 끝!</p>
+      <p class="note">📅 보상은 하루에 업무 ${DAILY_ROUNDS}번까지 받아요. <b>오늘 남은 횟수: ${left}번</b><br>그 뒤에는 연습으로 계속 풀 수 있어요(보상은 없어요).</p>
+    </section>
+
+    <section class="card how">
+      <h3>🎒 받은 것은 이렇게 써요</h3>
+      <ul class="uses">
+        <li><b>🍎 먹이</b><span>먹이 주기 → 배부름이 차고 동물이 쑥쑥 자라요</span></li>
+        <li><b>🫧 비누</b><span>씻겨 주기 → 깨끗해지고 조금 자라요</span></li>
+        <li><b>🪙 코인</b><span>🏡 분양소에서 새 동물, 🪴 꾸미기에서 농장 물건을 사요</span></li>
+        <li><b>⭐ 별</b><span>모으면 사육사 등급이 올라가요 (지금 ${state.xp}개)</span></li>
+        <li><b>🤚 쓰다듬기</b><span>언제든 할 수 있어요. 기분이 좋아지고, 하루 5번까지는 조금 자라요</span></li>
+      </ul>
+    </section>
+
+    <section class="card how">
+      <h3>🏅 사육사 등급</h3>
+      <ul class="uses ranks">${ranks}</ul>
+      <p class="note">🌱 동물은 아기 → 어린이 → 어른으로 자라고, 자랄 때마다 📖 도감에 새 이야기가 열려요.</p>
+    </section>
+    <button class="btn primary big" data-act="subjects">📋 사육 업무 하러 가기</button>
+  </main>`;
+}
+
 function viewSettings() {
   const cfg = getConfig() || {};
   return `
@@ -398,7 +449,7 @@ function viewSettings() {
   </main>`;
 }
 
-const VIEWS = { subjects: viewSubjects, settings: viewSettings, adopt: viewAdopt, decor: viewDecor, book: viewBook };
+const VIEWS = { guide: viewGuide, subjects: viewSubjects, settings: viewSettings, adopt: viewAdopt, decor: viewDecor, book: viewBook };
 
 function render() {
   let html;
@@ -428,18 +479,42 @@ function newRound(subject, problems) {
   round = {
     subject, problems,
     idx: 0, step: 0, input: '', hintLevel: 0, wrongs: 0, feedback: null, locked: false,
-    tried: [], picked: [],
+    tried: [], picked: [], retries: 0, cleared: false,
     practice: state.daily.rounds >= DAILY_ROUNDS,
     earned: { food: 0, soap: 0, coins: 0 },
   };
 }
 
-function startMath() { newRound('math', makeRound(ROUND_SIZE)); go('study'); }
+function startMath() { newRound('math', makeRound(ROUND_SIZE, reviewOf('math'))); go('study'); }
 
 function startEng() {
-  newRound('eng', makeEnglishRound(ROUND_SIZE, state.words));
+  newRound('eng', makeEnglishRound(ROUND_SIZE, state.words, reviewOf('eng')));
   go('eng');
   speak(round.problems[0].word.def);
+}
+
+// ───────── 복습 ─────────
+// 틀린 문제는 (1) 이번 업무 끝에 한 번 더 나오고 (2) 다음 업무들에서 한 번에 두 번 맞힐 때까지 다시 나온다.
+const REVIEW_TIMES = 2, RETRY_MAX = 2, REVIEW_KEEP = 12;
+function reviewOf(subject) {
+  if (!state.review) state.review = { eng: {}, math: {} };
+  return (state.review[subject] ||= {});
+}
+const reviewCount = () => ['eng', 'math'].reduce((n, s) => n + Object.values(reviewOf(s)).filter(v => v > 0).length, 0);
+
+function trackReview(first) {
+  const p = round.problems[round.idx], eng = round.subject === 'eng';
+  const book = reviewOf(round.subject), key = eng ? p.word.w : keyOf(p);
+  if (first) {
+    if (book[key] > 0 && --book[key] <= 0) { delete book[key]; round.cleared = true; }
+    return;
+  }
+  delete book[key]; book[key] = REVIEW_TIMES;            // 맨 뒤(가장 최근)로 옮긴다
+  Object.keys(book).slice(0, -REVIEW_KEEP).forEach(k => delete book[k]);
+  if (eng) state.words[key] = 0;                        // 다시 자주 나오게
+  if (p.retry || round.retries >= RETRY_MAX) return;
+  const again = eng ? makeQuestion(p.word, p.kind) : remake(key);
+  if (again) { round.problems.push({ ...again, retry: true }); round.retries++; }
 }
 
 // 문제 하나를 맞혔을 때의 보상과 축하 (수학·영어 공통)
@@ -447,6 +522,8 @@ function award(anchor) {
   round.locked = true;
   round.feedback = 'right';
   const first = round.wrongs === 0;
+  round.cleared = false;
+  trackReview(first);
   state.stats.solved++;
   state.daily.solved++;
   if (first) state.stats.firstTry++;
@@ -559,6 +636,7 @@ const actions = {
   adoptView() { go('adopt'); },
   decorView() { go('decor'); },
   bookView() { go('book'); },
+  guideView() { round = null; go('guide'); },
   talkSoon() { showToast('이야기하기는 조금 더 준비하고 있어요 💬'); },
   math() { startMath(); },
   eng() { startEng(); },
