@@ -418,3 +418,30 @@ label input:focus { border-color: var(--mint-d); }
 .uses b { font-weight: 400; font-size: 1.05rem; }
 .ranks li { grid-template-columns: 8em 1fr; }
 .ranks li.me { background: #dff5e8; outline: 2px solid var(--mint-d); }
+
+/* v0.8 놀이터 */
+.places { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.place b { font-size: .8rem; }
+.purse { gap: 8px; }
+.play-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.play-icon { font-size: 3.4rem; animation: float 3s ease-in-out infinite; }
+.play-card .sub { font-size: .9rem; word-break: keep-all; }
+.game { height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+.stage { position: relative; overflow: hidden; margin: 0 10px 10px; border-radius: 24px; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer;
+  background: linear-gradient(#bfe8ff 0%, #e4f6ff 72%, #b4e6a0 72%); }
+.stage.walk { background:
+  repeating-linear-gradient(90deg, rgba(255,255,255,.0) 0 70px, rgba(120,170,90,.35) 70px 78px, transparent 78px 150px) var(--scroll, 0) 82% / 150px 6px repeat-x,
+  radial-gradient(110px 60px at 50% 100%, #cdeebd 98%, transparent) calc(var(--scroll, 0px) * .2) 80% / 300px 120px repeat-x,
+  linear-gradient(#bfe8ff 0%, #e4f6ff 80%, #b4e6a0 80%, #a3dc8d 100%); }
+.g-hud { position: absolute; left: 12px; right: 12px; top: 10px; display: flex; align-items: center; gap: 12px; z-index: 3; pointer-events: none; }
+.g-score { background: #fff; border-radius: 99px; padding: 4px 14px; font-size: 1.3rem; box-shadow: var(--shadow); min-width: 4.2em; text-align: center; }
+.g-bar { flex: 1; height: 12px; background: rgba(255,255,255,.7); border-radius: 99px; overflow: hidden; }
+.g-bar i { display: block; height: 100%; width: 100%; background: var(--sun); border-radius: 99px; }
+.g-tip { position: absolute; left: 0; right: 0; top: 56px; text-align: center; font-size: 1.05rem; padding: 0 16px; word-break: keep-all; pointer-events: none; animation: tip-out 4s forwards; }
+@keyframes tip-out { 0%, 70% { opacity: .85; } 100% { opacity: 0; } }
+.g-pet, .g-item { position: absolute; left: 0; top: 0; will-change: transform; pointer-events: none; }
+.g-pet { z-index: 2; aspect-ratio: 1; filter: drop-shadow(0 6px 0 rgba(74, 55, 40, .12)); }
+.g-item { font-size: clamp(2rem, 7vmin, 3rem); line-height: 1; z-index: 1; }
+.g-item.star { filter: drop-shadow(0 0 8px #ffd86b); }
+.g-item.rock { font-size: clamp(2.4rem, 8vmin, 3.4rem); }
+.g-item.bg { font-size: clamp(2.6rem, 10vmin, 4.2rem); opacity: .75; z-index: 0; }

@@ -4,6 +4,7 @@ import { animalImg } from './animal.js';
 import { makeRound, explainSteps, keyOf, remake } from './math.js';
 import { makeEnglishRound, makeQuestion } from './english.js';
 import { speak } from './speak.js';
+import { GAMES, startGame } from './play.js';
 import { sfx, toggle as toggleSound, isOn as soundOn, toggleMusic, isMusicOn, setMusicScene } from './sfx.js';
 import { burst, floatUp, rise, fly, confetti, center } from './fx.js';
 import { initSync, getConfig, setConfig, getStatus, onStatus, isBuiltIn, join } from './sync.js';
@@ -25,12 +26,21 @@ function ro(word) {
   return `${word}${jong === 0 || jong === 8 ? '로' : '으로'}`;
 }
 
+// "~와/과"
+function wa(name) {
+  const code = name.charCodeAt(name.length - 1) - 0xac00;
+  return code < 0 || code > 11171 ? '와(과)' : code % 28 ? '과' : '와';
+}
+
 let view = 'farm';          // farm | subjects | study | eng | result | settings | adopt | decor | book | join
 let flash = null;           // 잠깐 보여 주는 표정: {id, mood, until}
 let toast = null;
 let round = null;           // 진행 중인 사육 업무(문제 묶음)
 let explain = null;         // 원리 설명 창: {steps, i, title}
-let adopting = null;        // 분양소에서 이름을 짓고 있는 동물 종류
+let adopting = null;
+let game = null;            // 진행 중인 놀이: {kind, stop}
+let played = null;          // 방금 끝난 놀이 결과
+const tickets = () => state.items.ticket ?? 1; // 놀이 티켓(처음에 1장)        // 분양소에서 이름을 짓고 있는 동물 종류
 
 const animal = () => state.animals.find(a => a.id === state.active) || state.animals[0];
 const kindOf = a => ANIMALS[a.type] || ANIMALS.hedgehog;
@@ -108,7 +118,7 @@ function topbar() {
         <div class="meter xp"><i style="width:${r.pct}%"></i></div></div>
     </div>
     <div class="wallet">
-      <button class="purse" data-act="guideView" aria-label="보상 안내"><span>🪙 ${state.coins}</span><span>🍎 ${state.items.food}</span><span>🫧 ${state.items.soap}</span></button>
+      <button class="purse" data-act="guideView" aria-label="보상 안내"><span>🪙 ${state.coins}</span><span>🍎 ${state.items.food}</span><span>🫧 ${state.items.soap}</span><span>🎟️ ${tickets()}</span></button>
       <span class="sync">${sync}</span>
       <button class="icon-btn ${soundOn() && isMusicOn() ? '' : 'off'}" data-act="music" aria-label="배경 음악">🎵</button>
       <button class="icon-btn" data-act="sound" aria-label="소리">${soundOn() ? '🔊' : '🔇'}</button>
@@ -179,6 +189,7 @@ function viewFarm() {
         <small>${left > 0 ? `오늘 남은 업무 ${left}번` : '오늘 업무 끝! 연습만 할 수 있어요'}</small></button>
       <button class="link" data-act="guideView">❓ 코인과 먹이는 어떻게 받나요?</button>
       <nav class="places">
+        <button class="btn place" data-act="playView">🎾<b>놀이터</b></button>
         <button class="btn place" data-act="adoptView">🏡<b>분양소</b></button>
         <button class="btn place" data-act="decorView">🪴<b>꾸미기</b></button>
         <button class="btn place" data-act="bookView">📖<b>도감</b></button>
@@ -310,8 +321,8 @@ function viewResult() {
     <h2>업무 끝! 수고했어요 👏</h2>
     ${round.practice
       ? `<p class="sub">오늘 업무는 이미 다 했어요. 연습도 멋져요!</p>`
-      : `<div class="rewards"><span>🍎 +${e.food}</span><span>🫧 +${e.soap}</span><span>🪙 +${e.coins}</span></div>
-         <p class="sub">${esc(a.name)}에게 먹이를 주러 가 볼까요?</p>`}
+      : `<div class="rewards"><span>🍎 +${e.food}</span><span>🫧 +${e.soap}</span><span>🪙 +${e.coins}</span><span>🎟️ +1</span></div>
+         <p class="sub">놀이 티켓을 받았어요! ${esc(a.name)}${iga(a.name).slice(a.name.length) === '이' ? '이' : ''}랑 놀이터에 가 볼까요?</p>`}
     ${reviewCount() ? `<p class="tag">🔁 다시 풀어 볼 문제 ${reviewCount()}개 · 다음 업무에 먼저 나와요</p>` : ''}
     <button class="btn primary big" data-act="farm">농장으로 가기</button>
     <button class="btn" data-act="${round.subject}">한 번 더 하기</button>
@@ -403,7 +414,7 @@ function viewGuide() {
       <table class="pay">
         <tr><td>한 번에 맞히면</td><td>🍎 1</td><td>🪙 3</td><td>⭐ 5</td></tr>
         <tr><td>틀렸다가 다시 맞히면</td><td>🍎 1</td><td>🪙 1</td><td>⭐ 3</td></tr>
-        <tr><td>업무 한 번(${ROUND_SIZE}문제)을 끝내면</td><td>🫧 1</td><td>🪙 5</td><td></td></tr>
+        <tr><td>업무 한 번(${ROUND_SIZE}문제)을 끝내면</td><td>🫧 1</td><td>🪙 5</td><td>🎟️ 1</td></tr>
       </table>
       <p class="note">💡 틀려도 괜찮아요! 힌트나 🧱 원리 보기를 써도 보상이 줄지 않아요.<br>
       🔁 틀린 문제는 그 업무 끝에 한 번 더 나오고, 다음 업무에서도 복습 문제로 나와요. 한 번에 ${REVIEW_TIMES}번 맞히면 복습 끝!</p>
@@ -416,6 +427,7 @@ function viewGuide() {
         <li><b>🍎 먹이</b><span>먹이 주기 → 배부름이 차고 동물이 쑥쑥 자라요</span></li>
         <li><b>🫧 비누</b><span>씻겨 주기 → 깨끗해지고 조금 자라요</span></li>
         <li><b>🪙 코인</b><span>🏡 분양소에서 새 동물, 🪴 꾸미기에서 농장 물건을 사요</span></li>
+        <li><b>🎟️ 놀이 티켓</b><span>🎾 놀이터에서 산책이나 공놀이를 한 번 해요. 기분이 아주 좋아지고 코인도 조금 받아요</span></li>
         <li><b>⭐ 별</b><span>모으면 사육사 등급이 올라가요 (지금 ${state.xp}개)</span></li>
         <li><b>🤚 쓰다듬기</b><span>언제든 할 수 있어요. 기분이 좋아지고, 하루 5번까지는 조금 자라요</span></li>
       </ul>
@@ -428,6 +440,72 @@ function viewGuide() {
     </section>
     <button class="btn primary big" data-act="subjects">📋 사육 업무 하러 가기</button>
   </main>`;
+}
+
+// ───────── 놀이터 ─────────
+function viewPlay() {
+  const a = animal(), best = state.best || {};
+  const cards = Object.entries(GAMES).map(([kind, g]) => `
+    <div class="card shop-card play-card">
+      <div class="play-icon">${g.icon}</div>
+      <b>${g.name}</b>
+      <p class="sub">${g.tip}</p>
+      <small>${best[kind] ? `최고 기록 ⭐ ${best[kind]}` : '아직 기록이 없어요'}</small>
+      <button class="btn ${tickets() > 0 ? 'primary' : 'poor'}" data-act="playGo" data-kind="${kind}">🎟️ 1장으로 놀기</button>
+    </div>`).join('');
+  return `
+  ${topbar()}
+  <main class="shop">
+    <button class="back" data-act="farm">← 농장으로</button>
+    <h2>🎾 놀이터</h2>
+    <p class="sub">${esc(a.name)}${wa(a.name)} 놀아 줘요. 놀이 티켓은 사육 업무를 한 번 끝낼 때마다 1장씩 받아요. <b>지금 🎟️ ${tickets()}장</b></p>
+    <div class="shop-grid play-grid">${cards}</div>
+  </main>`;
+}
+
+function viewGame() {
+  const a = animal(), g = GAMES[game.kind];
+  return `
+  <main class="game">
+    <header class="study-top">
+      <button class="back" data-act="playQuit">← 그만하기</button>
+      <b>${g.icon} ${g.name}</b>
+      <span class="g-score-wrap"></span>
+    </header>
+    <div class="stage ${game.kind}" id="stage">
+      <div class="g-hud"><span class="g-score">⭐ 0</span><div class="g-bar"><i></i></div></div>
+      <p class="g-tip">${g.tip}</p>
+      <img class="g-pet" src="img/${a.type}/happy.webp" alt="" draggable="false">
+    </div>
+  </main>`;
+}
+
+function viewPlayResult() {
+  const a = animal(), g = GAMES[played.kind];
+  return `
+  <main class="result card">
+    <div class="onboard-hog">${animalImg({ type: a.type, mood: 'love', stage: 2 })}</div>
+    <h2>${g.icon} ${g.name} 끝! ${played.record ? '🏆 새 기록!' : ''}</h2>
+    <div class="rewards"><span>⭐ ${played.score}</span><span>💛 기분 +30</span>${played.coins ? `<span>🪙 +${played.coins}</span>` : ''}</div>
+    <p class="sub">${esc(iga(a.name))} 정말 즐거워했어요! 최고 기록은 ⭐ ${state.best[played.kind]}</p>
+    <button class="btn primary big" data-act="farm">농장으로 가기</button>
+    <button class="btn" data-act="playView">놀이터로 (🎟️ ${tickets()}장)</button>
+  </main>`;
+}
+
+function endPlay(score) {
+  const a = animal(), kind = game.kind;
+  game = null;
+  if (!state.best) state.best = {};
+  const record = score > (state.best[kind] || 0);
+  if (record) state.best[kind] = score;
+  const coins = Math.min(5, Math.floor(score / 4));
+  a.happy = clamp(a.happy + 30, 0, 100);
+  state.coins += coins;
+  commit();
+  played = { kind, score, coins, record };
+  go('playResult');
+  sfx.fanfare(); confetti(record ? 120 : 70);
 }
 
 function viewSettings() {
@@ -449,14 +527,17 @@ function viewSettings() {
   </main>`;
 }
 
-const VIEWS = { guide: viewGuide, subjects: viewSubjects, settings: viewSettings, adopt: viewAdopt, decor: viewDecor, book: viewBook };
+const VIEWS = { play: viewPlay, guide: viewGuide, subjects: viewSubjects, settings: viewSettings, adopt: viewAdopt, decor: viewDecor, book: viewBook };
 
 function render() {
+  if (game?.stop && document.getElementById('stage')) return; // 놀이 중에는 화면을 다시 그리지 않는다
   let html;
   if (!state.keeper) html = view === 'join' ? viewJoin() : viewOnboard();
   else if (view === 'study' && round) html = viewStudy();
   else if (view === 'eng' && round) html = viewEng();
   else if (view === 'result' && round) html = viewResult();
+  else if (view === 'game' && game) html = viewGame();
+  else if (view === 'playResult' && played) html = viewPlayResult();
   else html = (VIEWS[view] || viewFarm)();
   app.innerHTML = html + (toast ? `<div class="toast">${toast}</div>` : '');
   // 화면이 바뀔 때는 살짝 떠오르며 나타나고, 막대는 이전 값에서 부드럽게 움직인다.
@@ -590,7 +671,7 @@ function nextProblem() {
     return;
   }
   if (!round.practice) {
-    state.items.soap++; state.coins += 5; state.daily.rounds++;
+    state.items.soap++; state.coins += 5; state.daily.rounds++; state.items.ticket = tickets() + 1;
     round.earned.soap++; round.earned.coins += 5;
     commit();
   }
@@ -623,7 +704,7 @@ const actions = {
     startFarm(k, n);
     go('farm');
   },
-  farm() { round = null; adopting = null; go('farm'); },
+  farm() { round = null; adopting = null; game?.stop?.(); game = null; go('farm'); },
   joinView() { go('join'); },
   joinGo() {
     const code = document.getElementById('joinCode').value.trim();
@@ -637,6 +718,20 @@ const actions = {
   decorView() { go('decor'); },
   bookView() { go('book'); },
   guideView() { round = null; go('guide'); },
+  playView() { round = null; go('play'); },
+  playGo(el) {
+    if (tickets() <= 0) { sfx.no(); return showToast('놀이 티켓이 없어요. 사육 업무를 한 번 끝내면 1장 받아요!'); }
+    state.items.ticket = tickets() - 1;
+    commit();
+    clearTimeout(showToast.t); toast = null;
+    game = { kind: el.dataset.kind };
+    go('game');
+    game.stop = startGame(game.kind, document.getElementById('stage'), endPlay);
+  },
+  playQuit() { // 중간에 그만두면 티켓을 돌려준다
+    if (game) { game.stop?.(); game = null; state.items.ticket = tickets() + 1; commit(); }
+    go('play');
+  },
   talkSoon() { showToast('이야기하기는 조금 더 준비하고 있어요 💬'); },
   math() { startMath(); },
   eng() { startEng(); },
@@ -834,7 +929,7 @@ document.addEventListener('pointerup', endDrag);
 document.addEventListener('pointercancel', endDrag);
 
 // 다른 기기에서 받아온 값이 들어오면 화면을 다시 그린다(문제 푸는 중에는 건드리지 않는다).
-const busy = () => view === 'study' || view === 'eng';
+const busy = () => view === 'study' || view === 'eng' || view === 'game';
 subscribe(({ remote }) => { if (remote && !busy()) render(); });
 onStatus(() => { if (view === 'farm' || view === 'settings') render(); });
 
