@@ -4,7 +4,7 @@ import { animalImg } from './animal.js';
 import { makeRound, explainSteps } from './math.js';
 import { makeEnglishRound } from './english.js';
 import { speak } from './speak.js';
-import { sfx, toggle as toggleSound, isOn as soundOn } from './sfx.js';
+import { sfx, toggle as toggleSound, isOn as soundOn, toggleMusic, isMusicOn, setMusicScene } from './sfx.js';
 import { burst, floatUp, rise, fly, confetti, center } from './fx.js';
 import { initSync, getConfig, setConfig, getStatus, onStatus, isBuiltIn, join } from './sync.js';
 
@@ -35,7 +35,7 @@ let adopting = null;        // 분양소에서 이름을 짓고 있는 동물 �
 const animal = () => state.animals.find(a => a.id === state.active) || state.animals[0];
 const kindOf = a => ANIMALS[a.type] || ANIMALS.hedgehog;
 
-function go(v) { view = v; explain = null; render(); }
+function go(v) { view = v; explain = null; setMusicScene(v !== 'eng'); render(); } // 영어를 읽어 줄 때는 음악을 멈춘다
 
 function showToast(msg) {
   toast = msg; render();
@@ -68,7 +68,7 @@ function lineOf(a, mood) {
 
 const bar = (label, icon, value, cls) => `
   <div class="stat"><span class="stat-ico">${icon}</span><span class="stat-name">${label}</span>
-    <div class="meter ${cls}"><i style="width:${value}%"></i></div></div>`;
+    <div class="meter ${cls}"><i data-k="${cls}" style="width:${value}%"></i></div></div>`;
 
 // ───────── 화면들 ─────────
 
@@ -110,6 +110,7 @@ function topbar() {
     <div class="wallet">
       <span>🪙 ${state.coins}</span><span>🍎 ${state.items.food}</span><span>🫧 ${state.items.soap}</span>
       <span class="sync">${sync}</span>
+      <button class="icon-btn ${soundOn() && isMusicOn() ? '' : 'off'}" data-act="music" aria-label="배경 음악">🎵</button>
       <button class="icon-btn" data-act="sound" aria-label="소리">${soundOn() ? '🔊' : '🔇'}</button>
       <button class="icon-btn" data-act="settings" aria-label="설정">⚙️</button>
     </div>
@@ -120,26 +121,36 @@ function topbar() {
 function sceneHTML(edit = false) {
   const a = animal(), mood = moodOf(a), st = stageOf(a.growth);
   const t = Date.now() / 1000;
+  const h = new Date().getHours(), sky = h >= 20 || h < 6 ? 'night' : h >= 17 ? 'eve' : '';
+  const sig = `${a.id}:${mood}`, changed = !edit && sceneHTML.sig !== undefined && sceneHTML.sig !== sig;
+  if (!edit) sceneHTML.sig = sig;
+  const extras = sky === 'night'
+    ? [[8, 10], [22, 24], [37, 8], [52, 20], [66, 12], [80, 30], [15, 38], [45, 36], [92, 16]].map(([x, y], i) => `<span class="star" style="left:${x}%;top:${y}%;animation-delay:-${(i * 0.7) % 3}s">✦</span>`).join('')
+    : [[14, 16], [34, 30], [58, 10], [74, 34]].map(([x, y], i) => `<span class="spark" style="left:${x}%;top:${y}%;animation-delay:-${i * 1.1}s">✨</span>`).join('');
+  const grass = [[4, 0], [17, 3], [31, 0], [68, 2], [83, 0], [95, 3]].map(([x, y], i) => `<span class="grass" style="left:${x}%;bottom:${y}%">${i % 3 === 1 ? '🌼' : '🌱'}</span>`).join('');
   const decor = Object.entries(state.decor.placed).filter(([id]) => DECOR[id]).map(([id, p]) =>
     `<img class="decor-item" data-id="${id}" src="img/decor/${id}.webp" style="left:${p.x}%;top:${p.y}%;width:${DECOR[id].w}%" alt="" draggable="false">`).join('');
-  const others = state.animals.filter(o => o.id !== a.id).slice(0, 4).map((o, i) => `
+  const others = state.animals.filter(o => o.id !== a.id).slice(0, 5).map((o, i) => `
     <button class="other o${i}" data-act="select" data-id="${o.id}" aria-label="${esc(o.name)}">
       ${animalImg({ type: o.type, mood: moodOf(o), stage: stageOf(o.growth).index })}<small>${esc(o.name)}</small>
     </button>`).join('');
   return `
-    <section class="scene ${edit ? 'editing' : ''}" id="scene">
+    <section class="scene ${sky} ${edit ? 'editing' : ''}" id="scene">
       <div class="sun"></div>
       <div class="cloud c1" style="animation-delay:-${t % 40}s"></div>
       <div class="cloud c2" style="animation-delay:-${(t + 25) % 60}s"></div>
       <span class="butterfly b1" style="animation-delay:-${t % 14}s">🦋</span>
       <span class="butterfly b2" style="animation-delay:-${(t + 5) % 19}s">🦋</span>
+      ${extras}
       <div class="hill"></div>
       <div class="fence"></div>
+      ${grass}
       ${decor}
       ${edit ? '' : others}
       ${edit ? '' : `<div class="bubble">${lineOf(a, mood)}</div>`}
-      <button class="hog-wrap ${mood}" data-act="pet" aria-label="쓰다듬기">
+      <button class="hog-wrap ${mood} ${changed ? 'changed' : ''}" data-act="pet" aria-label="쓰다듬기">
         ${animalImg({ type: a.type, mood, stage: st.index })}
+        ${mood === 'sleep' ? '<span class="zzz"><i>z</i><i>z</i><i>Z</i></span>' : ''}
       </button>
       <div class="nameplate">${esc(a.name)} <small>${st.name} ${kindOf(a).name}</small></div>
     </section>`;
@@ -397,7 +408,19 @@ function render() {
   else if (view === 'result' && round) html = viewResult();
   else html = (VIEWS[view] || viewFarm)();
   app.innerHTML = html + (toast ? `<div class="toast">${toast}</div>` : '');
+  // 화면이 바뀔 때는 살짝 떠오르며 나타나고, 막대는 이전 값에서 부드럽게 움직인다.
+  const key = `${view}:${Boolean(state.keeper)}`;
+  if (key !== render.key) app.querySelector('main')?.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'ease-out' });
+  render.key = key;
+  const owner = `${view}:${state.active}`;
+  app.querySelectorAll('.meter i[data-k]').forEach(el => {
+    const k = el.dataset.k, now = el.style.width, before = meters[k];
+    if (meters.owner === owner && before && before !== now) el.animate([{ width: before }, { width: now }], { duration: 700, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+    meters[k] = now;
+  });
+  meters.owner = owner;
 }
+const meters = {};
 
 // ───────── 문제 풀이 ─────────
 
@@ -510,7 +533,7 @@ function growCheck(a, before) {
   }, 900);
 }
 
-const QUIET = new Set(['feed', 'wash', 'pet', 'key', 'sound', 'opt', 'tile', 'untile', 'say', 'noop', 'select']); // 자기 소리가 따로 있는 버튼
+const QUIET = new Set(['feed', 'wash', 'pet', 'key', 'sound', 'music', 'decorPlace', 'opt', 'tile', 'untile', 'say', 'noop', 'select']); // 자기 소리가 따로 있는 버튼
 
 // ───────── 버튼 동작 ─────────
 
@@ -540,7 +563,7 @@ const actions = {
   math() { startMath(); },
   eng() { startEng(); },
   quit() { round = null; window.speechSynthesis?.cancel(); go('farm'); },
-  select(el) { selectAnimal(el.dataset.id); render(); sfx.squeak(); },
+  select(el) { selectAnimal(el.dataset.id); render(); sfx.voice(animal().type); },
 
   feed() {
     const a = animal(), before = stageOf(a.growth).index;
@@ -548,6 +571,7 @@ const actions = {
     const from = center('[data-act="feed"]');
     if (!feed(a)) { sfx.no(); return showToast('배가 불러요! 조금 이따 주세요'); }
     render();
+    sfx.swish();
     fly(from, center('.hog-wrap'), kindOf(a).food).then(() => {
       setFlash('eating'); render();
       sfx.munch();
@@ -568,17 +592,18 @@ const actions = {
   pet() {
     if (view !== 'farm') return;
     pet(animal()); setFlash('love', 1200); render();
-    sfx.squeak();
+    sfx.voice(animal().type);
     const c = center('.hog-wrap');
     floatUp({ x: c.x, y: c.y - 40 }, ['💛', '💗', '🧡'], 5, 120);
   },
   sound() { toggleSound(); render(); },
+  music() { const on = toggleMusic(); render(); showToast(!soundOn() ? '소리가 꺼져 있어요. 🔇를 먼저 눌러 주세요' : on ? '🎵 배경 음악을 켰어요' : '배경 음악을 껐어요'); },
 
   // 수학
   key(el) {
     if (round.locked) return;
     const k = el.dataset.k;
-    if (k !== 'ok') sfx.key();
+    if (k !== 'ok') sfx.key(k === 'del' ? 0 : k);
     if (k === 'ok') return submit();
     if (round.feedback === 'wrong') round.feedback = null;
     if (k === 'del') round.input = round.input.slice(0, -1);
@@ -660,7 +685,7 @@ const actions = {
     sfx.coin();
     burst(center(`.decor-item[data-id="${id}"]`), ['✨', '🌟'], 8, 80);
   },
-  decorPlace(el) { placeDecor(el.dataset.id, 30 + Math.random() * 40, 62 + Math.random() * 12); render(); },
+  decorPlace(el) { placeDecor(el.dataset.id, 30 + Math.random() * 40, 62 + Math.random() * 12); render(); sfx.pop(); },
   decorStore(el) { storeDecor(el.dataset.id); render(); },
 
   saveSync() {
@@ -724,7 +749,7 @@ document.addEventListener('pointermove', e => {
 const endDrag = () => {
   if (!drag) return;
   drag.el.classList.remove('dragging');
-  if (drag.x !== undefined) placeDecor(drag.id, drag.x, drag.y);
+  if (drag.x !== undefined) { placeDecor(drag.id, drag.x, drag.y); sfx.pop(); }
   drag = null;
 };
 document.addEventListener('pointerup', endDrag);
